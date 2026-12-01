@@ -57,28 +57,10 @@ global function exp(atom a)
     return power(EULER,a)
 end function
 
---bool bUseBankersRounding = false
-
 global function round(atom a, inverted_precision=1)
---  if inverted_precision=0 then
---      if a!=true and a!=false then ?9/0 end if
---      bUseBankersRounding = a
---  elsif bUseBankersRounding then
---      --25/5/20 (round to nearest even)
---      integer s = sign(a)
---      a = abs(a)*inverted_precision
---      atom t = floor(a), f = a-t
---      if f=0.5 then
---          a = t+and_bits(t,1)
---      else
---          a = floor(0.5+a)
---      end if
---      a = s*(a/inverted_precision)
---  else
-        -- (compatible with Euphoria)
-        inverted_precision = abs(inverted_precision)
-        a = floor(0.5 + (a * inverted_precision )) / inverted_precision
---  end if
+    -- (compatible with Euphoria)
+    inverted_precision = abs(inverted_precision)
+    a = floor(0.5 + (a * inverted_precision )) / inverted_precision
     return a
 end function
 
@@ -110,15 +92,12 @@ end function
 
 global function minsq(sequence s, bool return_index=false, integer exclude=0)
     -- (aliased to smallest)
+    -- (aside: exclude adde for theEditor, check that b4 tweaking owt here)
     if return_index and length(s)<=(exclude==1) then return 0 end if
     integer rdx = 1+(exclude==1)
     object res = s[rdx]
---  for i=2 to length(s) do
     for i,si in s from rdx+1 do
---      if s[i]<res then
---      if si<res then
         if (exclude=0 or (i!=exclude)) and si<res then
---          res = s[i]
             res = si
             rdx = i
         end if

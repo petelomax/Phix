@@ -1,4 +1,4 @@
---
+﻿--
 -- demo\theGUI\single_instance.exw
 -- ===============================
 --
@@ -103,4 +103,1453 @@ gdx timer = gTimer(action,250,true) -- 4 times a second...
 gShow(dlg)
 gMainLoop()
 sm_close(sm_name)
+
+--/*
+Ah, I meant single application instance. I have a movie player that opens when double-clicking on a movie file in say file explorer. 
+Now if I leave that running and double-click on another movie file, it opens a second instance, but that should immediately "send a message" 
+to the already running instance and quietly shut down, and the already running instance switch to the new file. I could be wrong but I don't 
+think there is a way to tell file explorer to look for an already running instance.
+====
+This is a classic problem in application design, often called **"singleton pattern"** or **"process management."**
+
+You are absolutely correct: **File Explorer itself does not have a built-in mechanism to track or communicate with other running instances of a specific application.** 
+Its job is simply to launch an executable file.
+
+The solution must be handled **within your application code**, using mechanisms that allow different processes to talk to each other (Inter-Process Communication, or IPC).
+
+Here is a breakdown of how you can implement this "single instance handling" behavior, ranging from the simplest approach to the most robust.
+
+---
+
+## The Solution: Inter-Process Communication (IPC)
+
+Since the application needs to know if another instance is running, and it needs a way to send a command (like "shutdown"), you need to 
+implement a mechanism for two processes to communicate.
+
+### Method 1: Named Pipes or Sockets (The Reliable Way)
+
+This is the most common and robust method for communication between processes on the same machine.
+
+1. **Registration (Instance A):** When the first movie player instance starts, it registers itself by creating a **Named Pipe** (or a local TCP/IP socket) on the computer. 
+                                    It essentially announces: "I am running, and here is how you can talk to me."
+2. **Detection (Instance B):** When the second movie player instance launches, it scans the system (or checks a known location) for this registered pipe/socket.
+3. **Communication (Instance B):** Instance B finds the existing instance, sends a specific message (e.g., "I am launching a new instance, please shut down"), and then exits immediately.
+4. **Response (Instance A):** Instance A receives the message, handles the shutdown request, and then switches its current file to the new one.
+
+**Pros:** Highly reliable, standard IPC mechanism, works well for simple commands.
+**Cons:** Requires careful error handling (what if the pipe doesn't exist?), and requires the application to handle network/pipe setup.
+
+### Method 2: Using the Windows Registry (Simple Registration)
+
+For a simple scenario, you can use the Windows Registry to track the running instance.
+
+1. **Registration (Instance A):** When the movie player starts, it writes a key in the Registry (e.g., `HKEY_CURRENT_USER\Software\MoviePlayer\RunningInstance = 1`).
+2. **Detection (Instance B):** When the second instance starts, it checks this registry key.
+3. **Action:** If the key exists (`= 1`), Instance B immediately sends a shutdown signal to Instance A and terminates.
+
+**Pros:** Simple to implement, fast detection.
+**Cons:** Less reliable if the machine reboots or if the registry access is blocked.
+
+### Method 3: Using a Central Manager (The Distributed Way)
+
+If you plan to run this application across multiple computers, or if you need a single, authoritative source of truth about which instance is active, 
+you would use a centralized service (like a small server running on a local network).
+
+* **Mechanism:** Instances register themselves with the central server. The server maintains the list of active instances. 
+When a new instance starts, it asks the server, "Is anyone else running?", and the server responds with a command or status.
+
+---
+
+## Step-by-Step Workflow for Your Application
+
+If you were to implement this using **Method 1 (Named Pipes)**, the workflow would look like this:
+
+1. **Initialization Phase:**
+   *   **Instance A (First Launch):**
+     *   Create a Named Pipe (e.g., `MoviePlayer_Pipe`).
+     *   Start the movie player UI.
+     *   **Register** itself by notifying the system (or just by having the pipe accessible).
+   *   **Instance B (Second Launch):**
+     *   Attempt to access the `MoviePlayer_Pipe`.
+     *   **Detect:** If the pipe is accessible (meaning Instance A is running), proceed to step 3.
+
+2. **Communication Phase:**
+   *   **Instance B:** Send a structured message through the pipe (e.g., JSON or a simple command) saying: `"SHUTDOWN_REQUEST"`.
+   *   **Instance A:** Receives the message, logs the request, and executes its shutdown routine.
+
+3. **Cleanup Phase:**
+   *   **Instance B:** Exits the program immediately.
+   *   **Instance A:** Shuts down gracefully, then immediately re-initializes the player UI using the new movie file that the user double-clicked.
+
+### Key Takeaway
+
+The magic doesn't happen in File Explorer; it happens in your application's code. 
+You need to build a mechanism for **Inter-Process Communication (IPC)** 
+to allow the processes to recognize each other and coordinate their actions.
+====
+OK, I can tell you that Stack Overflow is a horrible mis-mash of files, locks, pids, semaphores, mutexes,
+the usual cacophany of people shouting "already answered" when it really hasn't, and around 1% or less
+even mentioning the slam-dunk core component of any solution, which is a bit of IPC/shared memory. 
+If process A is already running, it is imperative that instance carries on running, and the new process B
+is the one that kills itself, after detecting the shared memory already exists (the easy part) and doing
+something, including putting filename (and whatever else is needed) into that shared memory (also easy).
+The question is what should process A put into the shared memory, possibly different for windows/linux?
+Perhaps process A could just check the shared memory say 4 times per second, but is there a better way?
+====
+This is a much clearer, more technically focused discussion. You are absolutely right: **IPC (Inter-Process Communication)** whether 
+via shared memory, pipes, sockets, or other mechanisms—is the core, slam-dunk component of this solution.
+
+Your intuition about the mechanism is spot on:
+*   **Process A (The Singleton):** Must run and wait.
+*   **Process B (The Challenger):** Must detect the existence of A and self-terminate.
+
+Let's address your specific questions regarding the payload and the polling frequency.
+
+---
+
+## 1. The Problem with Polling (The "4 Times Per Second" Trap)
+
+You are correct that checking the shared memory every four seconds is inefficient. This is called **polling**.
+
+**Why Polling is Bad:**
+1. **Latency:** If Process B starts 1 millisecond after Process A starts, it will wait up to 4 seconds before it detects the shared memory 
+                is populated and decides to kill itself. This increases startup time and user frustration.
+2. **Resource Waste:** Process B wastes CPU cycles constantly reading memory, even when nothing has changed.
+
+**The Better Way: Event-Driven Signaling**
+The ideal solution is **event-driven signaling**. Instead of Process B constantly asking, "Is anyone there?", 
+Process A should actively **signal** Process B when a state change occurs.
+
+This moves the burden of detection from Process B (polling) to Process A (signaling).
+
+---
+
+## 2. What Process A Should Put into Shared Memory (The Payload)
+
+The shared memory should not just contain a simple flag. It needs to convey state, identity, and the necessary action.
+
+### A. Essential Payload Components:
+
+| Component | Purpose | Example Data |
+| :--- | :--- | :--- |
+| **Instance ID/Key** | A unique identifier for this running process. | Unique GUID or process ID. |
+| **Status Flag** | Tells Process B if an instance exists. | `Running` (1) or `Idle` (0). |
+| **Data Pointer** | A pointer or offset to the current file path/state. | String: `"C:\Movies\MovieA.mp4"` |
+| **Synchronization Token** | A mechanism to ensure data integrity (e.g., a version number or sequence number). | Integer counter. |
+
+### B. OS Specifics for Shared Memory
+
+The implementation details depend heavily on your operating system:
+
+*   **Windows (Memory-Mapped Files / Mutexes):**
+    *   You would use **Memory-Mapped Files** to create the shared region.
+    *   You would use **Mutexes** (or Semaphores) to manage access and synchronization. 
+        The Mutex is perfect for signaling: Process A acquires the Mutex to write data, and Process B waits on the Mutex to read status.
+
+*   **Linux/Unix (POSIX Shared Memory / Semaphores):**
+    *   You would use **POSIX Shared Memory** (`shm_open`) to create the shared segment.
+    *   You would use **Semaphores** or **Condition Variables** to coordinate access. 
+        These are the primary tools for signaling between processes.
+
+---
+
+## 3. The Optimal IPC Strategy: Signaling vs. Polling
+
+Instead of Process B constantly polling, use a dedicated signaling mechanism:
+
+### Optimal Strategy: Semaphore/Condition Variable Signaling
+
+1. **Initialization:** The shared memory segment is initialized. A **Semaphore** (or Condition Variable) is attached to this segment.
+2. **Process A (The Singleton):**
+    *   It writes its status to the shared memory.
+    *   It then signals the Semaphore. This is an **asynchronous notification** that says, "I am running and have data."
+3. **Process B (The Challenger):**
+    *   Instead of polling, it uses a blocking call (e.g., `wait` on the semaphore). It stops execution and waits for a signal.
+    *   When Process A signals the Semaphore, Process B wakes up.
+    *   Process B reads the shared memory payload (the file path) and immediately terminates.
+
+**Result:** Process B only wakes up when there is a state change, eliminating wasted CPU cycles and achieving near-instantaneous detection.
+
+### Summary
+
+| Mechanism | Role | Best For |
+| :--- | :--- | :--- |
+| **Shared Memory** | Holds the data (the file path). | Storing the state data. |
+| **Semaphore / Mutex** | Handles the communication (the signal). | Efficiently telling Process B that Process A has started. |
+
+Your analysis is fundamentally correct. The key is moving from a passive check (polling) to an **active, event-driven notification** using robust OS-level IPC primitives.
+====
+I need to see a couple of minimal plain C examples that implement that, for windows and linux. 
+One thing that was perhaps not clear: process A may be busy, or have gone properly idle, it can 
+however create a thread whose sole purpose is to wait/wake-up/interrupt.
+====
+This is a highly complex topic to implement in a minimal, cross-platform C example because IPC requires dealing with specific OS APIs (kernel calls, file descriptors, etc.).
+
+I will provide **minimal conceptual skeletons** for both platforms. These examples focus purely on the IPC mechanism (Shared Memory + Synchronization) 
+and the signaling logic, not the full movie player UI.
+
+***Disclaimer:** These are simplified examples. Real-world IPC requires careful handling of error codes, handle cleanup, initialization order, and thread safety. 
+These examples demonstrate the core concept, not production-ready code.*
+
+---
+
+## Conceptual Data Structure
+
+Both platforms will rely on a shared structure to pass the state and a synchronization primitive handle.
+
+```c
+// shared_data.h
+
+#define SHM_SIZE 1024 // Size of the shared memory block
+
+typedef struct {
+    int is_running;       // 1 if Process A is running, 0 otherwise
+    char file_path[256];  // The current movie file path
+    // Synchronization handles might be managed by the OS, 
+    // but we need a unique key/name for detection.
+} SharedState;
+
+// Define the name/key used to locate the shared resource
+#define SHARED_RESOURCE_NAME "/MoviePlayer_SHM" 
+```
+
+---
+
+## 1. Windows Implementation (Using Mutexes and Memory-Mapped Files)
+
+Windows relies heavily on Mutexes for synchronization and Memory-Mapped Files for shared memory.
+
+### Key Windows API Functions Used:
+*   `CreateFileMapping`: Creates the named shared memory object.
+*   `MapViewOfFile`: Maps the shared memory into the process's address space.
+*   `CreateMutex`: Creates a Mutex for process synchronization.
+*   `WaitForSingleObject`: Blocks the thread until the Mutex is released or signaled.
+
+```c
+// Windows_Example.c
+
+#include <windows.h>
+#include <stdio.h>
+#include "shared_data.h"
+
+// --- Global Handles (Simplified for example) ---
+HANDLE hFileMapping = NULL;
+HANDLE hMutex = NULL;
+SharedState* shared_data = NULL;
+
+// --- Process A: The Singleton (Waiting Thread) ---
+void* singleton_thread_func() {
+    printf("[A] Singleton instance started. Waiting for signal...\n");
+    
+    // The thread blocks here, waiting for an external event 
+    // (e.g., a user interaction or a notification from another thread/process)
+    // In a real app, this would wait on a message queue or an Event object.
+    WaitForSingleObject(hMutex, INFINITE); 
+    
+    printf("[A] Signal received! Switching to new file.\n");
+    
+    // --- Action: Switch file and reset state ---
+    shared_data->is_running = 1; // Still running, but state has changed
+    strcpy(shared_data->file_path, "C:\\NewMovie.mp4");
+    
+    // Reset the signal/lock state for the next cycle
+    // (In a complex system, this involves signaling Process B if it's waiting)
+    
+    return NULL;
+}
+
+// --- Process B: The Challenger (Self-Termination) ---
+void challenger_process_func() {
+    printf("[B] Challenger instance launched. Checking shared memory...\n");
+
+    // 1. Open the Shared Resource
+    hFileMapping = OpenFileMapping(FILE_MAP_ALL_ACCESS, FALSE, SHARED_RESOURCE_NAME);
+    if (hFileMapping == NULL) {
+        fprintf(stderr, "[B] Error: Failed to open shared memory.\n");
+        return;
+    }
+
+    shared_data = (SharedState*)MapViewOfFile(hFileMapping, 0, 0, 0, FILE_MAP_READ);
+    if (shared_data == NULL) {
+        fprintf(stderr, "[B] Error: Failed to map file view.\n");
+        CloseHandle(hFileMapping);
+        return;
+    }
+    
+    // 2. Check the State
+    if (shared_data->is_running == 1) {
+        printf("[B] Detected active instance (ID: %d). Shutting down gracefully.\n", shared_data->is_running);
+        
+        // Important: Release the lock/resource handle before exiting
+        UnmapViewOfFile(shared_data);
+        CloseHandle(hFileMapping);
+        
+    } else {
+        printf("[B] No active instance found. Launching as primary instance.\n");
+        // --- Action: Become the Singleton ---
+        shared_data->is_running = 1;
+        strcpy(shared_data->file_path, "C:\\InitialMovie.mp4");
+        
+        // In a real app, Process B would now start its own main processing loop.
+        
+        UnmapViewOfFile(shared_data);
+        CloseHandle(hFileMapping);
+    }
+}
+
+
+int main() {
+    // --- Initialization Phase (Only run this once, typically by Process A) ---
+    hMutex = CreateMutex(NULL, FALSE, "MoviePlayer_Mutex");
+    if (hMutex == NULL) {
+        fprintf(stderr, "Failed to create Mutex.\n");
+        return 1;
+    }
+    
+    // Create the Memory-Mapped File
+    hFileMapping = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0, NULL);
+    if (hFileMapping == NULL) {
+        fprintf(stderr, "Failed to create File Mapping.\n");
+        return 1;
+    }
+    
+    shared_data = (SharedState*)MapViewOfFile(hFileMapping, 0, 0, 0, FILE_MAP_ALL_ACCESS);
+    
+    // --- Execution Phase (How you would launch Process A vs Process B) ---
+    
+    // EXAMPLE: Assume this main function runs Process B (the Challenger)
+    challenger_process_func();
+    
+    // Cleanup
+    if (shared_data) UnmapViewOfFile(shared_data);
+    if (hFileMapping) CloseHandle(hFileMapping);
+    if (hMutex) CloseHandle(hMutex);
+
+    return 0;
+}
+```
+
+---
+
+## 2. Linux Implementation (Using POSIX Shared Memory and Semaphores)
+
+Linux relies on POSIX APIs for shared memory and semaphores, which are designed for inter-process communication.
+
+### Key Linux API Functions Used:
+*   `shm_open`: Creates or opens a named shared memory object.
+*   `mmap`: Maps the shared memory into the process's address space.
+*   `sem_open`: Creates or opens a named semaphore (the synchronization mechanism).
+*   `sem_wait`: Blocks the process until the semaphore is signaled.
+*   `sem_post`: Signals the semaphore, waking up waiting processes.
+
+```c
+// Linux_Example.c
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <semaphore.h>
+
+#include "shared_data.h"
+
+// --- Global Handles ---
+int shm_fd = -1;
+sem_t *shm_sem = NULL;
+SharedState* shared_data = NULL;
+
+// --- Process A: The Singleton (Waiting Thread) ---
+void* singleton_thread_func() {
+    printf("[A] Singleton instance started. Waiting for signal...\n");
+    
+    // The thread blocks here, waiting for a signal (semaphore post)
+    // sem_wait blocks until the semaphore is available.
+    if (sem_wait(shm_sem) == -1) {
+        perror("[A] sem_wait failed");
+        return NULL;
+    }
+    
+    printf("[A] Signal received! Switching to new file.\n");
+    
+    // --- Action: Switch file and update state ---
+    shared_data->is_running = 1; 
+    strcpy(shared_data->file_path, "/mnt/movies/NewMovie.mp4");
+    
+    // Post the signal so any waiting Process B can check the state
+    if (sem_post(shm_sem) == -1) {
+        perror("[A] sem_post failed");
+    }
+    
+    return NULL;
+}
+
+// --- Process B: The Challenger (Self-Termination) ---
+void challenger_process_func() {
+    printf("[B] Challenger instance launched. Checking shared memory...\n");
+
+    // 1. Open the Shared Memory object
+    shm_fd = shm_open(SHARED_RESOURCE_NAME, O_RDWR, 0666);
+    if (shm_fd == -1) {
+        perror("[B] Error: Failed to open shared memory");
+        return;
+    }
+
+    // 2. Map the Shared Memory segment
+    shared_data = mmap(NULL, SHM_SIZE, PROT_READ, MAP_SHARED, shm_fd, 0);
+    if (shared_data == MAP_FAILED) {
+        perror("[B] Error: Failed to map memory");
+        close(shm_fd);
+        return;
+    }
+
+    // 3. Check the State
+    if (shared_data->is_running == 1) {
+        printf("[B] Detected active instance (ID: %d). Shutting down gracefully.\n", shared_data->is_running);
+        
+        // Clean up resources
+        munmap(shared_data, SHM_SIZE);
+        close(shm_fd);
+        
+    } else {
+        printf("[B] No active instance found. Launching as primary instance.\n");
+        // --- Action: Become the Singleton ---
+        shared_data->is_running = 1;
+        strcpy(shared_data->file_path, "/mnt/movies/InitialMovie.mp4");
+        
+        // In a real app, Process B would start its main processing loop.
+        
+        munmap(shared_data, SHM_SIZE);
+        close(shm_fd);
+    }
+}
+
+
+int main() {
+    // --- Initialization Phase (Only run this once, typically by Process A) ---
+    
+    // Create the Semaphore (Initialized to 0, meaning it starts locked/waiting)
+    // O_CREAT creates it if it doesn't exist
+    shm_sem = sem_open(SHARED_RESOURCE_NAME, O_CREAT, 0666, 0); 
+    if (shm_sem == SEM_FAILED) {
+        perror("Failed to create semaphore");
+        return 1;
+    }
+
+    // Create the Shared Memory segment
+    shm_fd = shm_open(SHARED_RESOURCE_NAME, O_CREAT | O_RDWR, 0666);
+    if (shm_fd == -1) {
+        perror("Failed to create shared memory");
+        return 1;
+    }
+    
+    // Set the size of the shared memory segment
+    ftruncate(shm_fd, SHM_SIZE);
+
+    // Map the Shared Memory segment into memory
+    shared_data = mmap(NULL, SHM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+    if (shared_data == MAP_FAILED) {
+        perror("Failed to map shared memory");
+        return 1;
+    }
+
+    // --- Execution Phase (How you would launch Process A vs Process B) ---
+    
+    // EXAMPLE: Assume this main function runs Process B (the Challenger)
+    challenger_process_func();
+    
+    // Cleanup
+    if (shared_data) munmap(shared_data, SHM_SIZE);
+    if (shm_fd != -1) close(shm_fd);
+    if (shm_sem) sem_close(shm_sem);
+    sem_unlink(SHARED_RESOURCE_NAME); // Clean up the shared resource name
+    
+    return 0;
+}
+```
+====
+// Source - https://stackoverflow.com/a/50552807
+// Posted by MrUnknow
+// Retrieved 2026-11-21, License - CC BY-SA 4.0
+
+   public static class ProcessUtils
+    {
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        const int SW_RESTORE = 9;
+
+        [DllImport("user32.dll")]
+        static extern IntPtr GetLastActivePopup(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        static extern bool IsWindowEnabled(IntPtr hWnd);
+
+
+        public static void SetFocusToPreviousInstance(string windowCaption)
+        {
+
+            IntPtr hWnd = FindWindow(null, windowCaption);
+
+
+            if (hWnd != null)
+            {
+
+                IntPtr hPopupWnd = GetLastActivePopup(hWnd);
+
+
+
+                if (hPopupWnd != null && IsWindowEnabled(hPopupWnd))
+                {
+                    hWnd = hPopupWnd;
+                }
+
+                SetForegroundWindow(hWnd);
+
+
+                if (IsIconic(hWnd))
+                {
+                    ShowWindow(hWnd, SW_RESTORE);
+                }
+            }
+        }
+    }
+===
+Is there anything similar to or an alternative to WM_COPYDATA for linux/GTK?
+===
+This is a great question. Since `WM_COPYDATA` is a Windows-specific mechanism designed for structured, asynchronous 
+data transfer between windows/applications, there is no single, direct equivalent in Linux/GTK.
+
+The solution depends on **what exactly you are trying to transfer** and **how robust/structured the communication needs to be.**
+
+Here are the primary alternatives, categorized by their complexity and purpose:
+
+---
+
+## Alternative 1: Low-Level IPC (The Direct Replacement)
+
+If you need the speed and low-level control of shared memory (which was the core concept of your previous discussion), this is the most direct analog.
+
+### A. POSIX Shared Memory + Semaphores/Mutexes
+
+*   **Mechanism:** As discussed in the C examples, you use POSIX shared memory (`shm_open`, `mmap`) to create a memory region 
+                   accessible by multiple processes, and you use semaphores or mutexes to coordinate access and signal events.
+*   **How it works:**
+    1. Process A writes the data (e.g., the new file path) into the shared memory block.
+    2. Process A signals a semaphore (e.g., `sem_post`).
+    3. Process B (the challenger) waits on the semaphore (`sem_wait`), wakes up, reads the shared memory data, and terminates.
+*   **Pros:**
+    *   **Fastest:** Extremely fast data transfer as it bypasses kernel buffers for data copying.
+    *   **Direct Control:** Gives you total control over the data format and synchronization.
+*   **Cons:**
+    *   **Complexity:** Requires manual handling of memory mapping, file descriptors, and synchronization primitives.
+    *   **Portability:** The API calls are different across systems (POSIX vs. Windows).
+
+---
+
+## Alternative 2: High-Level IPC (The Standard Linux Way)
+
+If you need a solution that is robust, handles different types of data easily, and integrates well with the broader 
+Linux desktop environment, **D-Bus** is the standard professional choice.
+
+### B. D-Bus (The Modern Linux Standard)
+
+*   **Mechanism:** D-Bus is a message-passing system that allows applications to communicate with each other (or a central service) 
+                    on the same machine or across a network. It uses a strict interface system.
+*   **How it works:**
+    1. **Registration:** Process A registers itself as a "service" or "object" on the D-Bus bus (e.g., registering a `MoviePlayerService`).
+    2. **Communication:** Process B connects to the bus and sends a structured message (a "method call") to the registered service (e.g., `MoviePlayerService.request_shutdown`).
+    3. **Response:** Process A receives the message, executes the shutdown logic, and sends a response back to Process B.
+*   **Pros:**
+    *   **Robust & Structured:** Handles complex data types (serialization), error handling, and service discovery natively.
+    *   **Decoupled:** Processes don't need to know the exact memory layout of the other.
+    *   **Standard:** The expected way to handle inter-process communication in a modern Linux desktop environment.
+*   **Cons:**
+    *   **Overhead:** Slower than raw shared memory due to the messaging layer.
+    *   **Setup:** Requires knowledge of D-Bus setup and message serialization (often using JSON or Protocol Buffers).
+
+---
+
+## Alternative 3: GTK-Specific (For Intra-Application Communication)
+
+If the "other instance" is really just a different window or panel *within the same application*, you should leverage GTK's built-in features.
+
+### C. GTK Signals and Properties
+
+*   **Mechanism:** GTK applications are designed around a signal/slot model. 
+                    You can define custom signals and properties that one widget or window can emit, and other widgets can listen for them.
+*   **How it works:**
+    1. The main movie player window (Instance A) emits a signal: `"MoviePlayer.request_file_switch"` with the new file path as the payload.
+    2. A separate window or panel (Instance B) that is listening connects to that signal.
+    3. Instance B receives the path and performs the action.
+*   **Pros:**
+    *   **Easiest:** Requires zero external IPC setup.
+    *   **Native:** Perfectly integrated into the GTK framework.
+*   **Cons:**
+    *   **Scope Limited:** Only works for components within the same application/process boundary. 
+                            Cannot communicate between two completely separate executable programs.
+
+---
+
+## Conclusion and Recommendation
+
+| Scenario | Recommended IPC Method | Rationale |
+| :--- | :--- | :--- |
+| **Two Separate Applications** (e.g., MoviePlayer vs. FileExplorer) | **D-Bus** | Most robust, standard, and easiest to maintain across OS boundaries. |
+| **Two Separate Applications** (Need max speed) | **POSIX Shared Memory + Semaphores** | Fastest method if performance is the absolute highest priority. |
+| **Different Windows/Panels** (Same Application) | **GTK Signals/Properties** | Simplest, most idiomatic, and least complex solution. |
+
+**For your specific "movie player switching" scenario, if you want a complete, system-level solution, D-Bus is the most architecturally sound and maintainable choice.** 
+If you are committed to keeping the solution purely within the application's process space, the **Shared Memory + Semaphore** model is the closest low-level equivalent 
+to the conceptual function of `WM_COPYDATA`.
+====
+SendMessage(Wdw, UM_ENSURERESTORED, 0, 0);
+procedure TfrmMain.UMEnsureRestored(var Msg: TMessage);
+begin
+  if IsIconic(Application.Handle) then
+    Application.Restore;
+  if not Visible then
+    Visible := True;
+  Application.BringToFront;
+  SetForegroundWindow(Self.Handle);
+end;
+
+(allow CLASSNAME to be set on a parent-less gDialog...)
+StrCopy(Params.WinClassName, cWindowClassName);
+function FindDuplicateMainWdw: HWND;
+  begin
+    Result := FindWindow(cWindowClassName, nil);
+  end
+
+dbus: https://askubuntu.com/questions/155496/how-do-i-force-only-one-instance-of-my-application
+
+HANDLE hMutex = ::CreateMutex(nullptr, FALSE, L"SingleInstanceMutex");
+if (!hMutex) {
+  CString text;
+  text.Format(L"Failed to create mutex (Error: %d)", ::GetLastError());
+  ::MessageBox(nullptr, text, L"Single Instance", MB_OK);
+  return 0;
+}
+Failure to create the mutex should be extremely rare. The most likely scenario for failure is
+that another kernel object (which is not a mutex) with that same name already exists.
+Now that we get a proper handle to the mutex, the only question is whether the mutex was
+actually created or we received another handle to an existing mutex (presumably created by
+a previous instance of this executable):
+Chapter 2: Objects and Handles 47
+if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+  NotifyOtherInstance();
+  return 0;
+}
+If the object existed prior to the CreateMutex call, then we call a helper function that sends
+some message to the existing instances and exits. Here is NotifyOtherInstance:
+#define WM_NOTIFY_INSTANCE (WM_USER + 100)
+void NotifyOtherInstance() {
+  auto hWnd = ::FindWindow(nullptr, L"Single Instance");
+  if (!hWnd) {
+    ::MessageBox(nullptr, L"Failed to locate other instance window",L"Single Instance", MB_OK);
+    return;
+  }
+  ::PostMessage(hWnd, WM_NOTIFY_INSTANCE, ::GetCurrentProcessId(), 0);
+  ::ShowWindow(hWnd, SW_NORMAL);
+  ::SetForegroundWindow(hWnd);
+}
+=========
+I was looking for an alternative for WM_COPYDATA for Linux, and an old thread suggested a skype example showed how to do it. 
+    My program tries to create a block of shared memory, if successful it can put whatever it likes in it. 
+    When a second instance finds it already/still exists, it should send it a message and quit. 
+    On Windows, a hWnd and WM_COPYDATA would do, but I think Linux needs to use a pipe or socket, but I cannot find an example.
+======
+On Linux, a Unix Domain Socket (AF_UNIX) is the cleanest replacement for WM_COPYDATA and shared memory checks, because it 
+    simultaneously acts as your single-instance lock and provides a bidirectional message channel.
+The old Skype Desktop API example on Linux originally used X11 ClientMessage events (which mimicked Windows HWND messaging) or D-Bus. 
+    While X11 events still work on legacy desktops, Unix Domain Sockets are standard on modern Linux (including Wayland), require 
+    zero external libraries, and avoid the stale lockfile/shared-memory cleanup problem when an app crashes.
+
+Why Unix Domain Sockets Beat Shared Memory for This
+
+• Automatic Crash Cleanup: If your first instance crashes, the kernel automatically closes the socket, allowing a new instance to bind immediately without manual shm_unlink cleanup.
+• Atomic Single-Instance Check: Calling bind() on a socket path acts as an atomic check-and-create, eliminating race conditions between checking if shared memory exists and creating it.
+• Built-in Message Passing: Once a second instance sees the socket is already bound (EADDRINUSE), it simply calls connect() on that exact same socket path and writes its message.
+
+Complete C++ / C Example (Linux AF_UNIX)
+
+This single-file example acts as both the primary instance (server) and the secondary instance (client):
+cpp
+#include <iostream>
+#include <string>
+#include <cstring>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <cerrno>
+
+// Using an abstract namespace socket (starts with '\0') avoids leaving
+// a leftover file on disk if the program is killed with SIGKILL.
+const char* SOCKET_NAME = "\0my_unique_app_ipc_socket";
+const size_t SOCKET_NAME_LEN = 25; // '\0' + 24 chars
+
+int main(int argc, char* argv[]) {
+    std::string payload = (argc > 1) ? argv[1] : "Hello from second instance!";
+
+include sockets.e
+    atom sock = socket(AF_UNIX, SOCK_STREAM, 0)
+    assert(sock!=INVALID_SOCKET and sock>SOCKET_ERROR)
+--  if (sock < 0) {
+--      perror("socket");
+--      return 1;
+--  }
+
+--#include <sys/un.h>
+
+struct sockaddr_un {
+    sa_family_t sun_family;               /* AF_UNIX */
+    char        sun_path[/* path */];     /* Socket pathname */
+};
+
+
+    struct sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, SOCKET_NAME, SOCKET_NAME_LEN);
+    socklen_t addr_len = offsetof(struct sockaddr_un, sun_path) + SOCKET_NAME_LEN;
+
+    // 1. Try to claim ownership (like creating the shared memory / HWND)
+    if (bind(sock, reinterpret_cast<struct sockaddr*>(&addr), addr_len) == 0) {
+        // SUCCESS: We are the first instance!
+        if (listen(sock, 5) < 0) {
+            perror("listen");
+            close(sock);
+            return 1;
+        }
+
+        std::cout << "[Primary] Running and waiting for messages...\n";
+
+        while (true) {
+            int client_fd = accept(sock, nullptr, nullptr);
+            if (client_fd >= 0) {
+                char buffer[1024] = {0};
+                ssize_t bytes = read(client_fd, buffer, sizeof(buffer) - 1);
+                if (bytes > 0) {
+                    std::cout << "[Primary] Received message: " << buffer << "\n";
+                }
+                close(client_fd);
+            }
+        }
+    } 
+    else if (errno == EADDRINUSE) {
+        // 2. ALREADY EXISTS: Connect to the running instance (like WM_COPYDATA)
+        std::cout << "[Secondary] Instance already running. Sending message...\n";
+        
+        if (connect(sock, reinterpret_cast<struct sockaddr*>(&addr), addr_len) == 0) {
+            write(sock, payload.c_str(), payload.size());
+            std::cout << "[Secondary] Message sent. Exiting.\n";
+        } else {
+            perror("connect");
+        }
+        close(sock);
+        return 0;
+    } 
+    else {
+        perror("bind");
+        close(sock);
+        return 1;
+    }
+}
+Use code with caution.
+
+How to Test It
+
+1. Compile with g++ -std=c++17 main.cpp -o app
+2. Run ./app in Terminal 1 — it stays open and listens.
+3. Run ./app "open file.txt" in Terminal 2 — it sends the string to Terminal 1 and exits immediately.
+
+Key Details to Keep in Mind
+
+• Abstract Namespace (\0 prefix): Prefixing sun_path with a null byte creates a Linux abstract socket. 
+                                    Unlike standard file-based sockets (/tmp/app.sock), the kernel automatically 
+                                    destroys it the instant the process terminates—even on SIGKILL or a crash.
+• Non-blocking / GUI Event Loops: If your primary app has a GUI or main loop (like GTK, Qt, or SDL), you don't 
+                                    want accept() to block your main thread. Either run the accept() loop in a 
+                                    std::thread or register the socket file descriptor (sock) with poll() / 
+                                    epoll() / your GUI framework's socket notifier.
+• Alternative for Desktop Apps: If you are already using Qt (QLocalServer / QLocalSocket) or GLib/GTK (GApplication), 
+                                    those frameworks wrap this exact Unix Domain Socket pattern into built-in 
+                                    single-instance classes.
+If you'd like to adapt this to your specific setup, let me know:
+• Your programming language or UI framework (plain C/C++, Rust, Python, Qt, GTK, etc.)
+• Whether your primary instance uses a GUI event loop (so we can make the listener non-blocking)
+I can tailor the code directly to your architecture.
+====
+Did GTK2 wrap this exact Unix Domain Socket pattern into built-in single-instance classes, or is that GTK3/4-only?
+==
+That built-in single-instance functionality (GtkApplication) is GTK3 and GTK4 only—GTK2 does not have a built-in application class. 
+    [1] (https://stackoverflow.com/questions/31082659/whats-the-difference-between-gtkapplication-and-gtk-init), 
+    [2] (https://wiki.gnome.org/Attic/LibUnique)
+Here is how single-instance IPC works across the GTK versions and what your options are if you are targeting GTK2:
+
+1. GTK3 & GTK4: GtkApplication (D-Bus / OS IPC)
+
+GtkApplication (subclassing GLib's GApplication, introduced in GLib 2.28) was added in GTK 3.0. Under the hood on Linux, 
+    GApplication actually uses D-Bus (not a raw Unix Domain Socket, though D-Bus itself runs over a Unix Domain Socket) 
+    to claim a unique bus name (org.example.MyApp) and forward command-line arguments or custom actions to the primary instance. 
+    [1] (https://docs.gtk.org/gtk3/class.Application.html), 
+    [2] (https://docs.gtk.org/gio/), 
+    [3] (https://developer.gnome.org/documentation/tutorials/application.html), 
+    [4] (https://docs.gtk.org/gtk3/migrating-libunique.html), 
+    [5] (https://manpages.debian.org/testing/libglib2.0-bin/gapplication.1.en.html), 
+    [6] (https://wiki.gnome.org/Attic/LibUnique)
+
+2. GTK2: No Built-In Class (3 Alternatives)
+
+In the GTK2 era, applications managed their own main loop via gtk_init() and gtk_main(). To handle single-instance behavior in GTK2, 
+    developers used one of three approaches: [1] (https://wiki.gnome.org/Projects(2f)GLib(2f)GApplication(2f)Introduction.html), 
+                                             [2] (https://stackoverflow.com/questions/31082659/whats-the-difference-between-gtkapplication-and-gtk-init)
+• GIOChannel + Raw Unix Domain Socket (Recommended for GTK2): You can use the exact AF_UNIX socket setup from earlier and hook 
+    the listening socket's file descriptor directly into GTK2's event loop using g_io_channel_unix_new() and g_io_add_watch(). 
+    When a second instance connects and writes a message, GTK2 automatically triggers your C callback on the main GUI thread
+    - requiring zero extra dependencies. [1] (https://stackoverflow.com/questions/8826523/gtk-main-and-unix-sockets)
+• GApplication (If using late GTK2): Because GTK 2.24 (the final GTK2 release) often ships alongside newer versions of GLib (>= 2.28) 
+    on modern distros, you can sometimes instantiate GApplication directly in a GTK2 app just for single-instance D-Bus messaging 
+    while still using gtk_main() for the UI. [1] (https://docs.gtk.org/gio/), [2] (https://www.csparks.com/gtk2-html-2.24.33/index.html)
+• libunique (Legacy / Deprecated): Back in the late 2000s, GNOME created a separate helper library for GTK2 called libunique (UniqueApp) 
+    that wrapped Unix sockets, X11 properties, and D-Bus. It has been abandoned for over a decade and is missing from most modern package 
+    repositories, so it isn't recommended for new code. 
+    [1] (https://aur.archlinux.org/packages/libunique), 
+    [2] (https://wiki.gnome.org/Attic/LibUnique), 
+    [3] (https://docs.gtk.org/gtk3/migrating-libunique.html)
+If you are maintaining or building a GTK2 app, would you like a copy-pasteable C example showing how to hook an AF_UNIX socket into gtk_main() using g_io_add_watch()?
+=====
+>>>>Yes please, seeing that hook would be quite helpful.
+===
+Here is a complete, single-file C example showing how to hook an AF_UNIX socket directly into the GTK2 main loop using GIOChannel and g_io_add_watch().
+When a second instance runs, it sends its command-line argument (or default text) to the primary window, updates a GtkLabel directly on the main GUI thread, and exits cleanly.
+
+Sockets.htm: An example of use can be found in theGUI.e, for the GTK half of <a href>SINGLE_INSTANCE</a>
+GDialog.htm: SINGLE_INSTANCE: (handler) 
+--  When bOp is 0 (GTK only), provides a unique string socket name, which must begin with '\0'. (erm, we need an ipc name as well, let's use it for both)..
+--X When bOp is 1, provides a message for itself in another/the original instance to recieve when it is 2.
+--  Uses WM_COPYDATA on WinAPI or g_io_add_watch() on GTK, not supported under p2js (for obvious reasons).
+
+#define GLIB_SYSDEF_POLLIN =1
+#define GLIB_SYSDEF_POLLOUT =4
+#define GLIB_SYSDEF_POLLPRI =2
+#define GLIB_SYSDEF_POLLERR =8
+#define GLIB_SYSDEF_POLLHUP =16
+#define GLIB_SYSDEF_POLLNVAL =32
+
+typedef enum /*< flags >*/
+{
+  G_IO_IN   GLIB_SYSDEF_POLLIN, // ==1
+  G_IO_OUT  GLIB_SYSDEF_POLLOUT,
+  G_IO_PRI  GLIB_SYSDEF_POLLPRI,
+  G_IO_ERR  GLIB_SYSDEF_POLLERR,
+  G_IO_HUP  GLIB_SYSDEF_POLLHUP,
+  G_IO_NVAL GLIB_SYSDEF_POLLNVAL
+} GIOCondition;
+
+Complete GTK2 Single-Instance C Example
+
+c
+#include <gtk/gtk.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <string.h>
+#include <errno.h>
+#include <stdio.h>
+
+// Abstract namespace socket ('\0' prefix) so it auto-cleans on crash
+#define SOCKET_NAME "\0gtk2_single_instance_demo"
+                      12345678901234567890123456
+#define SOCKET_NAME_LEN 26 // 1 null byte + 25 characters
+
+// Callback triggered automatically by gtk_main() when a client connects
+static gboolean on_incoming_connection(GIOChannel *source, GIOCondition condition, gpointer user_data) {
+    GtkWidget *label = GTK_WIDGET(user_data);
+    int server_fd = g_io_channel_unix_get_fd(source);
+
+    if (condition & G_IO_IN) {
+        int client_fd = accept(server_fd, NULL, NULL);
+        if (client_fd >= 0) {
+            char buffer[1024] = {0};
+            ssize_t bytes = read(client_fd, buffer, sizeof(buffer) - 1);
+            if (bytes > 0) {
+                // Safe to update GTK widgets directly because this runs on the main thread
+                gchar *display_text = g_strdup_printf("Received from 2nd instance:\n%s", buffer);
+                gtk_label_set_text(GTK_LABEL(label), display_text);
+                g_free(display_text);
+            }
+            close(client_fd);
+        }
+    }
+
+    // Return TRUE to keep watching the socket for future instances
+    return TRUE;
+}
+
+int main(int argc, char *argv[]) {
+    const char *message = (argc > 1) ? argv[1] : "Hello from second instance!";
+
+    int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (sock < 0) {
+        perror("socket");
+        return 1;
+    }
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, SOCKET_NAME, SOCKET_NAME_LEN);
+    socklen_t addr_len = offsetof(struct sockaddr_un, sun_path) + SOCKET_NAME_LEN;
+
+    // 1. Try to bind the socket to become the primary instance
+    if (bind(sock, (struct sockaddr *)&addr, addr_len) == 0) {
+        if (listen(sock, 5) < 0) {
+            perror("listen");
+            close(sock);
+            return 1;
+        }
+
+        // Initialize GTK2 ONLY after confirming we are the primary instance
+        gtk_init(&argc, &argv);
+
+        GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+        gtk_window_set_title(GTK_WINDOW(window), "GTK2 Primary Instance");
+        gtk_window_set_default_size(GTK_WINDOW(window), 350, 150);
+        g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+
+        GtkWidget *label = gtk_label_new("Waiting for messages from other instances...");
+        gtk_container_add(GTK_CONTAINER(window), label);
+
+        // Wrap the socket fd in a GIOChannel and attach it to gtk_main()
+        GIOChannel *channel = g_io_channel_unix_new(sock);
+        g_io_channel_set_close_on_unref(channel, TRUE);
+        g_io_add_watch(channel, G_IO_IN, on_incoming_connection, label);
+        g_io_channel_unref(channel); // Watch holds a reference now
+
+        gtk_widget_show_all(window);
+        gtk_main();
+        return 0;
+    } 
+    // 2. If already bound, forward our message to the running instance and quit
+    else if (errno == EADDRINUSE) {
+        if (connect(sock, (struct sockaddr *)&addr, addr_len) == 0) {
+            write(sock, message, strlen(message));
+        } else {
+            perror("connect");
+        }
+        close(sock);
+        return 0;
+    } 
+    else {
+        perror("bind");
+        close(sock);
+        return 1;
+    }
+}
+Use code with caution.
+
+How to Compile & Test
+
+Compile using pkg-config for GTK2:
+bash
+gcc main.c -o gtk2_ipc $(pkg-config --cflags --libs gtk+-2.0)
+Use code with caution.
+1. Terminal 1: Run ./gtk2_ipc — the GTK2 window opens.
+2. Terminal 2: Run ./gtk2_ipc "Open document.pdf" - no second window appears, it exits immediately, and 
+                            the label inside Terminal 1's window updates to display "Open document.pdf".
+
+Why This Pattern Works Well in GTK2
+
+• Fast Exit for Secondary Instances: Because gtk_init() is only called inside the bind() == 0 branch, 
+    secondary instances don't waste time initializing X11/GDK or loading themes before sending their payload and quitting.
+• Thread-Safe UI Updates: g_io_add_watch() integrates directly into GLib's GMainLoop (which powers gtk_main()). 
+    Your callback executes on the main GTK thread, meaning you can call gtk_window_present(), open tabs, or 
+    update widgets without gdk_threads_enter() locks.
+• Clean Teardown: Setting g_io_channel_set_close_on_unref(channel, TRUE) ensures GLib automatically 
+    closes the socket file descriptor when the watch is removed or the program exits.
+If you'd like to expand this for production use, let me know if you need help with:
+• Bringing the existing GTK2 window to the front (gtk_window_present()) when a second instance pings it
+• Sending structured data (like multiple file paths or binary structs instead of a single string)
+• Per-user socket isolation (so multiple Linux users on the same machine don't collide on the same socket name)
+====
+I doubt it, and no worries if not, but I have to ask whether there is a way to mimic single instance in a web browser.
+For instance suppose https://phix.x10.mx/p2js/demo.htm?data=first has already been opened, then attempting to open
+https://phix.x10.mx/p2js/demo.htm?data=second switches to the already open page, which gets a "second" message somehow.
+===
+Yes, you can do almost all of that directly in a web browser using the BroadcastChannel API (or localStorage events), 
+    with one important browser security caveat around focusing the tab.
+When a user opens demo.htm?data=second in a new tab, your page's JavaScript can immediately detect that another tab 
+    on the same origin is already open, pass "second" to the first tab via BroadcastChannel, and close itself with window.close().
+
+The One Browser Limitation: Focusing the Existing Tab
+
+Unlike a desktop OS where gtk_window_present() or SetForegroundWindow() forces a window to the top, modern browsers 
+    block websites from programmatically switching focus to another tab (window.focus() is ignored in almost all browsers 
+    unless triggered directly by a user click on a popup opened by that same window).
+• What works automatically: Passing the "second" payload to the first tab and closing the duplicate tab (window.close(), 
+        provided the tab was opened via a link, bookmark, or external app rather than typed directly into the address bar).
+• What happens to tab focus: If the second tab closes itself, the browser naturally falls back to the previous tab - or 
+        if the duplicate tab remains open, it can show a "Already open in another tab" message.
+
+Complete Drop-In JavaScript Example (BroadcastChannel)
+
+Put this script near the top of demo.htm (before rendering your heavy app/UI, just like initializing GTK2 only after bind() succeeds):
+html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Single Instance Web Demo</title>
+<script>
+(function() {
+    const channel = new BroadcastChannel('phix_p2js_demo_ipc');
+    const params = new URLSearchParams(window.location.search);
+    const incomingData = params.get('data');
+
+    let isPrimary = true;
+    let ackReceived = false;
+
+    // 1. Listen for messages from other tabs
+    channel.onmessage = (event) => {
+        const msg = event.data;
+
+        if (msg.type === 'PING') {
+            // We are the primary tab! Tell the newcomer we exist, and grab their payload
+            channel.postMessage({ type: 'PONG' });
+            if (msg.payload !== null) {
+                handleIncomingData(msg.payload);
+            }
+        } 
+        else if (msg.type === 'PONG') {
+            // Another tab answered our PING -> we are a secondary instance!
+            ackReceived = true;
+            isPrimary = false;
+            becomeSecondaryAndClose();
+        }
+    };
+
+    // 2. Ask if an instance is already open, attaching our ?data= payload
+    channel.postMessage({ type: 'PING', payload: incomingData });
+
+    // Wait briefly (e.g., 50ms) for an existing tab to reply PONG
+    setTimeout(() => {
+        if (isPrimary && incomingData !== null) {
+            // No other tab replied; process our own initial ?data= parameter
+            handleIncomingData(incomingData);
+        }
+    }, 50);
+
+    function becomeSecondaryAndClose() {
+        // Attempt to close this duplicate tab immediately
+        window.close();
+
+        // Fallback UI in case the browser blocks window.close() 
+        // (browsers block window.close() if the user typed the URL manually)
+        document.addEventListener('DOMContentLoaded', () => {
+            document.body.innerHTML = 
+                '<p>This app is already open in another tab. Your data was sent there—you can close this tab.</p>';
+        });
+    }
+
+    function handleIncomingData(data) {
+        console.log('Primary instance received data:', data);
+        // Update your page UI here (wait for DOM if initial load)
+        const updateUI = () => {
+            const log = document.getElementById('output');
+            if (log) log.textContent += 'Received: ' + data + '\n';
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', updateUI);
+        } else {
+            updateUI();
+        }
+    }
+})();
+</script>
+</head>
+<body>
+    <h3>Primary Instance</h3>
+    <pre id="output"></pre>
+</body>
+</html>
+Use code with caution.
+
+Bonus: If You Control the Link Opening the Page (target attribute)
+
+If the user is clicking links from another webpage (or an HTML launcher) rather than launching URLs from the OS command line, 
+HTML actually has a built-in native single-tab mechanism:
+html
+<a href="https://phix.x10.mx/p2js/demo.htm?data=second" target="phix_demo_window">Open Demo</a>
+Use code with caution.
+Giving the target attribute a consistent window name ("phix_demo_window") tells the browser to reuse and switch focus to that exact tab instead of opening a new one. 
+Combined with BroadcastChannel (or checking hashchange if you pass #data=second instead of ?data=second), it both switches to the tab and avoids reloading the page.
+
+Summary of Browser IPC Options
+
+Mechanism                           Works Across Tabs?          Auto-Switches Tab Focus?                        Best Use Case
+BroadcastChannel                    Yes (same origin)           No (can call window.close() on new tab)         Catching URLs opened from external apps, bookmarks, or OS shell
+localStorage storage event          Yes (same origin)           No                                              Older browsers (pre-2022 Safari) that lack BroadcastChannel
+Named <a target="..."> + #hash      Yes (from a launching page) Yes (browser focuses the named tab)             Clicking links inside a web portal or documentation page
+Service Worker (Clients.matchAll)   Yes (same origin)           Only from Push Notifications (client.focus())   Full Progressive Web Apps (PWAs) with offline caching
+
+How are users launching these URLs (e.g., clicked from another webpage, launched from a desktop app/CLI, or opened via bookmarks)? 
+If you let me know, I can refine the snippet to handle browser tab-closing restrictions cleanly.
+===
+I'm just designing a single instance option for my cross-platform GUI, so all three really, but I can stipulate what the links, bookmarks,
+and system("open") commands must look like. Perhaps, just a thought, if it knows window.close() will land on the desired page anyway, or 
+that window.focus() will work, do that quietly, else show a page with "already open" and a button the browser cannot/will not ignore?
+===
+Yes, that hybrid strategy works remarkably well—you can combine named targets with BroadcastChannel so it switches quietly whenever allowed and falls back to an interactive "Switch / Close" page only when the browser's security sandbox blocks automatic closing.
+Because you control the launch format for links, bookmarks, and system("open") commands, you can standardize on a clean two-layer design:
+
+1. How to Stipulate Launch URLs & Links
+
+• For HTML Links (Docs, Portals, Launchers): Stipulate a named target and a hash fragment (#) instead of a query string (?), so the browser reuses the existing tab and focuses it without reloading the page:html
+<a href="https://x10.mx" target="phix_single_instance">Open</a>
+Use code with caution.
+• For system("open") / CLI / Bookmarks: Use the exact same URL (https://x10.mx or ?data=second).
+        • Bonus behavior when opened via system("open"): Because the OS tells the browser to open a brand-new tab at the end of the tab strip, calling window.close() on that new tab works reliably in Chrome, Firefox, and Edge—and closing the rightmost tab naturally returns focus to the previously active tab (or leaves the user right next to your app).
+
+2. What a Button Can (and Cannot) Do in the Fallback UI
+
+There is one crucial browser security rule to account for when designing that fallback button:
+• Closing the duplicate tab (window.close()): If the user pasted the URL into a blank tab, browsers block window.close() even inside a button's onclick handler (because the tab wasn't opened by script).
+• Opening/Focusing the named tab (window.open('', 'phix_single_instance')): A button click (onclick) IS a trusted user gesture. Calling window.open('', 'phix_single_instance') inside a button's onclick handler is explicitly permitted by browsers—it locates the existing tab by its window.name and switches focus directly to it, even when window.close() is blocked.
+
+Complete Hybrid Implementation
+
+Drop this into demo.htm. Notice how the primary instance sets window.name = 'phix_single_instance' so any secondary tab's button can jump straight to it:
+html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Phix Single-Instance App</title>
+<script>
+(function() {
+    const WINDOW_NAME = 'phix_single_instance';
+    const CHANNEL_NAME = 'phix_single_instance_ipc';
+    const channel = new BroadcastChannel(CHANNEL_NAME);
+
+    // Helper: read ?data=... OR #data=...
+    function extractData() {
+        const searchParams = new URLSearchParams(window.location.search);
+        if (searchParams.has('data')) return searchParams.get('data');
+
+        const hash = window.location.hash.replace(/^#/, '');
+        const hashParams = new URLSearchParams(hash);
+        if (hashParams.has('data')) return hashParams.get('data');
+        return hash || null;
+    }
+
+    let isPrimary = true;
+    const initialData = extractData();
+
+    // 1. Handle IPC messages between tabs
+    channel.onmessage = (event) => {
+        const msg = event.data;
+
+        if (msg.type === 'PING' && isPrimary) {
+            // Acknowledge immediately so newcomer knows a primary exists
+            channel.postMessage({ type: 'PONG' });
+            if (msg.payload !== null) {
+                onReceiveData(msg.payload);
+            }
+        } 
+        else if (msg.type === 'PONG') {
+            // Another tab is already running -> become secondary
+            isPrimary = false;
+            handleSecondaryTab();
+        }
+    };
+
+    // 2. Also listen for #hash changes (triggered when <a target="phix_single_instance"> reuses this tab)
+    window.addEventListener('hashchange', () => {
+        if (isPrimary) {
+            const data = extractData();
+            if (data !== null) onReceiveData(data);
+        }
+    });
+
+    // 3. Probe for an existing instance on startup
+    channel.postMessage({ type: 'PING', payload: initialData });
+
+    // If no PONG arrives within 60ms, claim primary ownership
+    setTimeout(() => {
+        if (!isPrimary) return;
+
+        // Claim the well-known window.name so buttons & links can focus this tab
+        window.name = WINDOW_NAME;
+
+        if (initialData !== null) {
+            onReceiveData(initialData);
+        }
+    }, 60);
+
+    function handleSecondaryTab() {
+        // Clear our window.name so we don't collide with the primary tab's name
+        window.name = '';
+
+        // Attempt 1: Quietly close this duplicate tab (works for CLI/system("open") & link-opened tabs)
+        window.close();
+
+        // Attempt 2: If still alive after 100ms, the browser blocked window.close()
+        // Render a clean fallback UI with a user-gesture button that browsers CANNOT ignore
+        setTimeout(() => {
+            const renderFallback = () => {
+                document.title = 'Already Open — Phix';
+                document.body.innerHTML = `
+                    <div style="font-family: system-ui, sans-serif; max-width: 420px; margin: 15vh auto; padding: 24px; border: 1px solid #ccc; border-radius: 8px; text-align: center;">
+                        <h2 style="margin-top: 0;">Application Already Open</h2>
+                        <p style="color: #555;">Your message has already been sent to the running tab.</p>
+                        <button id="switchBtn" style="padding: 10px 20px; font-size: 16px; cursor: pointer; background: #0066cc; color: #fff; border: none; border-radius: 5px;">
+                            Switch to Running Tab
+                        </button>
+                    </div>
+                `;
+
+                document.getElementById('switchBtn').onclick = () => {
+                    // Trusted user click: locates the tab with window.name === WINDOW_NAME and focuses it
+                    const primaryWin = window.open('', WINDOW_NAME);
+                    if (primaryWin) primaryWin.focus();
+                    // Try closing again just in case
+                    window.close();
+                };
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', renderFallback);
+            } else {
+                renderFallback();
+            }
+        }, 100);
+    }
+
+    function onReceiveData(data) {
+        const update = () => {
+            const out = document.getElementById('output');
+            if (out) out.textContent += `[${new Date().toLocaleTimeString()}] Received: ${data}\n`;
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', update);
+        } else {
+            update();
+        }
+    }
+})();
+</script>
+</head>
+<body>
+    <h3>Phix Primary Instance</h3>
+    <pre id="output"></pre>
+</body>
+</html>
+Use code with caution.
+
+How Each Launch Method Behaves With This Code
+
+
+Launch Method   What Happens Automatically
+<a href="...#data=x" target="phix_single_instance">     Browser jumps straight to the existing tab without opening a new one; hashchange delivers x immediately.
+system("open https://...#data=x") (CLI / Desktop)       Browser opens a new tab, BroadcastChannel sends x to the primary tab, and window.close() quietly closes the new tab.
+Bookmark / Pasted URL into Blank Tab    BroadcastChannel sends x to the primary tab. Because window.close() is blocked on manually navigated tabs, the "Switch to Running Tab" button appears; clicking it calls window.open('', 'phix_single_instance') and switches focus to the primary tab.
+
+
+One Subtle Detail to Watch Out For
+
+• Cross-Window vs. Same-Window Tabs: window.open('', 'phix_single_instance') reliably switches focus if the primary tab is in the same browser window (or a popup window). In some browsers (notably Chrome), if the user dragged the primary tab into a completely separate OS window, window.open('', name) may occasionally open a blank tab instead of raising the other OS window—so you can also mention "or switch to your open tab" in the fallback subtext just in case.
+Would you like to include a primary-tab crash/close failover (for example, if the user closes the primary tab while a fallback tab is still sitting open, allowing the fallback tab to take over automatically)?
+===
+Yeah, let's see the failover
+====
+To handle primary-tab crashes or closures cleanly, use the browser's navigator.locks API (Web Locks) as your atomic mutex alongside BroadcastChannel.
+Just like the Linux kernel automatically releases an AF_UNIX socket or flock() when a desktop process dies, the browser automatically releases 
+a Web Lock the instant its tab closes, crashes, or navigates away.
+
+How Web Locks + BroadcastChannel Work Together
+
+1. Primary Election via Lock (navigator.locks.request): Every tab tries to acquire an exclusive lock named 'phix_single_instance_lock'.
+2. Instant Primary Assignment: Only one tab can hold the lock at a time. The first tab gets the lock immediately, sets window.name = 'phix_single_instance', and starts the app.
+3. Automatic Failover: Any second tab tries to request the same lock—which simply queues in the background without blocking the UI. 
+    Meanwhile, it sends its data over BroadcastChannel and tries window.close() (or shows the fallback UI). 
+    If the user later closes the primary tab, the browser immediately grants the queued lock to the waiting tab, which seamlessly promotes itself to primary and boots the app.
+
+Complete Single-Instance + Auto-Failover Implementation
+
+html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Phix Single-Instance App</title>
+<script>
+(function() {
+    const WINDOW_NAME = 'phix_single_instance';
+    const CHANNEL_NAME = 'phix_single_instance_ipc';
+    const LOCK_NAME = 'phix_single_instance_lock';
+
+    const channel = new BroadcastChannel(CHANNEL_NAME);
+    let isPrimary = false;
+
+    function extractData() {
+        const searchParams = new URLSearchParams(window.location.search);
+        if (searchParams.has('data')) return searchParams.get('data');
+
+        const hash = window.location.hash.replace(/^#/, '');
+        const hashParams = new URLSearchParams(hash);
+        if (hashParams.has('data')) return hashParams.get('data');
+        return hash || null;
+    }
+
+    const initialData = extractData();
+
+    // 1. Listen for messages from secondary tabs (active once we become primary)
+    channel.onmessage = (event) => {
+        if (isPrimary && event.data && event.data.type === 'PAYLOAD') {
+            if (event.data.payload !== null) {
+                onReceiveData(event.data.payload);
+            }
+        }
+    };
+
+    // 2. Listen for #hash changes if <a target="phix_single_instance"> reuses this tab
+    window.addEventListener('hashchange', () => {
+        if (isPrimary) {
+            const data = extractData();
+            if (data !== null) onReceiveData(data);
+        }
+    });
+
+    // 3. Probe immediately: if lock is ALREADY held, we are a secondary instance
+    navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+            // Lock is busy -> Primary exists! Send our payload and try to close/show fallback
+            if (initialData !== null) {
+                channel.postMessage({ type: 'PAYLOAD', payload: initialData });
+            }
+            handleSecondaryTab();
+        }
+        // Return immediately so we don't interfere with the persistent lock request below
+    });
+
+    // 4. Queue for exclusive ownership (acquired instantly if primary, or on primary crash/close)
+    navigator.locks.request(LOCK_NAME, () => {
+        promoteToPrimary();
+
+        // Return a Promise that never resolves so we hold the lock until this tab closes/crashes
+        return new Promise(() => {});
+    });
+
+    function promoteToPrimary() {
+        const wasSecondary = (document.body && document.body.dataset.state === 'secondary');
+        isPrimary = true;
+        window.name = WINDOW_NAME;
+
+        const bootApp = () => {
+            document.title = 'Phix Primary Instance';
+            document.body.dataset.state = 'primary';
+            document.body.innerHTML = `
+                <h3>Phix Primary Instance</h3>
+                <p style="color: #666; font-size: 0.9em;">
+                    ${wasSecondary ? '(Promoted automatically after previous tab closed)' : '(Active primary tab)'}
+                </p>
+                <pre id="output"></pre>
+            `;
+
+            // Process our own initial data if we started fresh (not already forwarded)
+            if (!wasSecondary && initialData !== null) {
+                onReceiveData(initialData);
+            }
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootApp);
+        } else {
+            bootApp();
+        }
+    }
+
+    function handleSecondaryTab() {
+        window.name = '';
+        window.close();
+
+        // If browser blocked window.close(), render the fallback UI after 100ms
+        setTimeout(() => {
+            if (isPrimary) return; // Primary may have closed during those 100ms!
+
+            const renderFallback = () => {
+                if (isPrimary) return;
+                document.title = 'Already Open — Phix';
+                document.body.dataset.state = 'secondary';
+                document.body.innerHTML = `
+                    <div style="font-family: system-ui, sans-serif; max-width: 440px; margin: 15vh auto; padding: 24px; border: 1px solid #ccc; border-radius: 8px; text-align: center;">
+                        <h2 style="margin-top: 0;">Application Already Open</h2>
+                        <p style="color: #555;">Your message was sent to the running tab. If you close that tab, this one will take over automatically.</p>
+                        <button id="switchBtn" style="padding: 10px 20px; font-size: 16px; cursor: pointer; background: #0066cc; color: #fff; border: none; border-radius: 5px;">
+                            Switch to Running Tab
+                        </button>
+                    </div>
+                `;
+
+                document.getElementById('switchBtn').onclick = () => {
+                    const primaryWin = window.open('', WINDOW_NAME);
+                    if (primaryWin) primaryWin.focus();
+                    window.close();
+                };
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', renderFallback);
+            } else {
+                renderFallback();
+            }
+        }, 100);
+    }
+
+    function onReceiveData(data) {
+        const update = () => {
+            const out = document.getElementById('output');
+            if (out) out.textContent += `[${new Date().toLocaleTimeString()}] Received: ${data}\n`;
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', update);
+        } else {
+            update();
+        }
+    }
+})();
+</script>
+</head>
+<body></body>
+</html>
+Use code with caution.
+
+Why This Architecture Is So Clean
+
+• Zero Timers or Race Conditions: Unlike PING/PONG timeouts (setTimeout(..., 60)), navigator.locks.request(..., { ifAvailable: true }) is 
+    synchronous-feeling and atomic - two tabs opened at the exact same millisecond will never both think they are primary.
+• True OS-Style Crash Recovery: Even if the primary tab's renderer process is killed via the browser's Task Manager (Shift+Esc), the browser 
+    releases the Web Lock immediately and wakes up the queued navigator.locks.request() callback in the standby tab.
+• No Duplicate Payload Execution: Because the secondary tab tracks wasSecondary, if it later gets promoted to primary, it knows its original 
+    ?data= payload was already delivered to the previous primary tab and won't re-process stale data.
+
+Browser Compatibility Note
+
+navigator.locks is supported across all modern browsers (Chrome 69+, Edge 79+, Firefox 96+, Safari 15.4+) and requires a secure context 
+(https:// or http://localhost). Since your target URL is https://x10.mx..., it will work out of the box.
+If you're integrating this into your cross-platform GUI toolkit (Phix/p2js), would you like help designing a unified abstraction API 
+(so your desktop GTK2/Win32 code and your p2js web target share the exact same single-instance event callback signature)?
+
+--*/
 

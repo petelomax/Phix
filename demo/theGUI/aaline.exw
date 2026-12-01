@@ -1,4 +1,4 @@
---
+﻿--
 -- demo\theGUI\aaline.exw
 -- =====================
 -- (apart from the dialog title, [will be] the 
@@ -6,13 +6,14 @@
 --
 --  Resize the window to show lines at any angle
 --
+-- DEV perform some final checks and remove all the wuline stuff...
 --  TODO: get dashed/dotted and width>1 lines working, then shift into theGUI.e
 --          (WOW, that all seems just //too// easy!!!)
 --  May as well, space -> toggle WU_BLEND... (after deleting 99% of the junk in here...)
 --
 --DEV this all needs quite a bit of cleanup...
 --  For education/comparision purposes only: see demo\pGUI\aaline.exw
---  for a much shorter version, but "wrong algorithm" for the RC task.
+--  for a much shorter version, but `wrong algorithm` for the RC task.
 --DEV:???
 --  Also note this blends with BACK rather than the actual pixel,
 --  whereas ??aaline.exw does it properly.
@@ -21,13 +22,14 @@ with javascript_semantics   -- not really fair: pwa/p2js uses OpenGL
                     -- and does not draw bresenham lines anyway/ever.
 
 --requires(64,true)
---requires("1.0.3")
---include theGUI.e
-puts(1,"")
-include hGUI.e -- fine! aside: wuline(/space) drifts a pixel, but fairly sure hGUI is right and this code wrong.
+--requires(`1.0.3`)
+--include theGOLD.e
+--puts(1,"")
+include theGUI.e
+--include hGUI.e -- fine! aside: wuline(/space) drifts a pixel, but fairly sure hGUI is right and this code wrong.
 --gUseGTK()
 
-constant TITLE = "Anti aliased lines"
+constant TITLE = `Anti aliased lines`
 
 --bool wuline = true    -- space toggles, for comparison
 bool wuline = false -- space toggles, for comparison
@@ -45,12 +47,13 @@ integer BACK = TG_PARCHMENT,
 procedure plot(gdx canvas, atom x, y, c, bool bFlip=false)
 --  plot the pixel at (x, y) with brightness c (where 0 <= c <= 1)
 --  note that bFlip is exclusively intended for wu_line() only.
+--?{`plot`,x,y,c}
     if bFlip then {x,y} = {y,x} end if
     atom C = 1-c
     c = rgba(rL*c+rB*C,gL*c+gB*C,bL*c+bB*C)
---?{"pixel",x,y,c}
-    gCanvasPixel(canvas, x, y, c)
---  gCanvasPixel(canvas, x+0.5, y+0.5, c)
+--?{`pixel`,x,y,c}
+    gDrawPixel(canvas, x, y, c)
+--  gDrawPixel(canvas, x+0.5, y+0.5, c)
 --end if
 end procedure
 
@@ -122,7 +125,7 @@ procedure plot_4_points(gdx canvas, integer xc, yc, x, y, atom f, angle1=0, angl
     if (360-angle)>=angle1 and (360-angle)<=angle2 then plot(canvas,x1, y2, f) end if   -- btm right
 end procedure
 
-procedure wu_ellipse(gdx canvas, atom xc, yc, w, h, angle1=0, angle2=360, integer width=1)
+procedure wu_ellipse(gdx canvas, atom xc, yc, w, h, angle1=0, angle2=360, rot=0, integer width=1)
 --procedure wu_ellipse(gdx canvas, atom xc, yc, h, w, angle1=0, angle2=360)
 --procedure wu_ellipse(gdx canvas, atom yc, xc, w, h, angle1=0, angle2=360)
 --
@@ -155,6 +158,8 @@ procedure wu_ellipse(gdx canvas, atom xc, yc, w, h, angle1=0, angle2=360, intege
     integer d = floor(width/2)
 --integer dots = 0
     for xi=0 to ffd do
+--  for xi=0 to floor(ffd/2) do
+--  for xi=0 to -1 do
 --dots += 1
 --if remainder(dots,8)<4 then
         yj := b*sqrt(1-xi*xi/asq)   -- real y value
@@ -179,9 +184,11 @@ procedure wu_ellipse(gdx canvas, atom xc, yc, w, h, angle1=0, angle2=360, intege
 
     -- switch from horizontal to vertial mode for the rest, ditto 3
     -- (ie 45..0 degrees for a circle)
+{rL, gL, bL} = to_rgba(TG_GREEN)
 
     ffd = round(bsq/sqab)
     for yi=0 to ffd do
+--  for yi=0 to -1 do
 --dots += 1
 --if remainder(dots,8)<4 then
         xj := a*sqrt(1-yi*yi/bsq)   -- real x value
@@ -203,13 +210,260 @@ procedure wu_ellipse(gdx canvas, atom xc, yc, w, h, angle1=0, angle2=360, intege
 --*!/
 --end if
     end for
+{rL, gL, bL} = to_rgba(LINE)
 
+end procedure
+
+function f(atom t, a, b, cr, sr)
+    atom ct = cos(t),
+         st = sin(t)
+
+    atom dxdt = -a*st*cr - b*ct*sr
+    atom dydt = -a*st*sr + b*ct*cr
+
+    return dydt*dydt - dxdt*dxdt
+end function
+
+function ellipse_slope_cuts(atom a, b, rot)
+    atom cr = cos(rot*TG_DEG2RAD),
+         sr = sin(rot*TG_DEG2RAD)
+
+    sequence cuts = {}
+    atom step = PI/90  -- 2° coarse scan
+
+    atom t0 = 0,
+--       f0 = f(t0)
+         f0 = f(t0,a,b,cr,sr)
+
+    atom t = step
+--  for t = step to 2*PI+step by step do
+    while t<= 2*PI+step do
+        atom t1 = iff(t>2*PI?2*PI:t),
+--           f1 = f(t1)
+             f1 = f(t1,a,b,cr,sr)
+
+        if f0=0 or f0*f1 < 0 then
+            -- bisection refine
+            atom lo = t0,
+                 hi = t1,
+                 flo = f0
+
+            for i=1 to 18 do  -- plenty
+                atom mid = (lo+hi)/2,
+--                   fm = f(mid)
+                     fm = f(mid,a,b,cr,sr)
+                if flo*fm <= 0 then
+                    hi = mid
+                else
+                    lo = mid
+                    flo = fm
+                end if
+            end for
+
+            atom root = (lo+hi)/2
+
+            -- normalise to [0,2π)
+            while root < 0 do root += 2*PI end while
+            while root >= 2*PI do root -= 2*PI end while
+
+            cuts &= root
+        end if
+
+        t0 = t1
+        f0 = f1
+--  end for
+        t += step
+    end while
+
+    -- sort and deduplicate (can get tiny duplicates)
+    cuts = sort(cuts)
+
+    sequence uniq = {}
+    for i=1 to length(cuts) do
+        if i=1 or abs(cuts[i]-cuts[i-1]) > 1e-6 then
+            uniq &= cuts[i]
+        end if
+    end for
+
+    return uniq  -- should be 4 values
+end function
+
+-- planned replacement for tg_WinAPI_wu_ellipse()/tg_pixbuf_wu_ellipse(), post-v1:
+procedure gDrawArcR(gdx canvas, atom xc, yc, w, h, angle1=0, angle2=360, rot=0)
+
+    if w<=0 or h<=0 then return end if
+
+    xc = round(xc)
+    yc = round(yc)
+    w = round(w)
+    h = round(h)
+
+    angle1 = mod(angle1,360)
+    angle2 = mod(angle2,360)
+    if angle2<=angle1 then angle2 += 360 end if
+
+    --Step 1 — compute split points (unchanged by rotation)
+
+    atom a = w/2,
+         b = h/2,
+       t45 = atan2(b,a)  -- radians
+
+    sequence cuts = ellipse_slope_cuts(a, b, rot)
+
+    -- Step 2 — build arc segments
+    -- Convert your angles:
+
+    atom t0 = angle1*TG_DEG2RAD,
+         t1 = angle2*TG_DEG2RAD
+
+    if t1 <= t0 then t1 += 2*PI end if
+
+    -- Now split [t0,t1] at any cut points inside:
+
+    sequence segs = {}
+
+    atom t = t0
+    for c in cuts do
+        if c <= t0 then c += 2*PI end if
+        if c > t0 and c < t1 then
+            segs &= {{t, c}}
+            t = c
+        end if
+    end for
+    segs &= {{t, t1}}
+
+    -- Step 3 — rotated ellipse point
+    atom cr = cos(rot*TG_DEG2RAD),
+         sr = sin(rot*TG_DEG2RAD)
+
+    -- Step 4 — process each segment safely
+
+    -- Now the key: each segment is monotonic in slope, so we can safely pick one stepping mode.
+
+    for i=1 to length(segs) do
+        atom ta = segs[i][1],
+             tb = segs[i][2],
+             tm = (ta+tb)/2,
+             ct = cos(tm),
+             st = sin(tm),
+           -- estimate direction using derivative
+           dxdt = -a*st*cr - b*ct*sr,
+           dydt = -a*st*sr + b*ct*cr
+
+        bool horizontal = abs(dxdt) >= abs(dydt)
+
+        -- step in small dt (safe now!)
+        atom speed = max(abs(dxdt), abs(dydt)),
+             dt = 0.5 / speed
+
+        t = ta
+        ct = cos(t)
+        st = sin(t)
+
+        atom dx = a*ct,
+             dy = b*st,
+             x0 = xc + dx*cr - dy*sr,
+             y0 = yc + dx*sr + dy*cr
+
+        while t < tb do
+            atom t2 = min(t+dt, tb)
+            ct = cos(t2)
+            st = sin(t2)
+
+            dx = a*ct
+            dy = b*st
+
+            atom x1 = xc + dx*cr - dy*sr,
+                 y1 = yc + dx*sr + dy*cr
+
+            dx = x1-x0
+            dy = y1-y0
+
+            if horizontal then
+                if abs(dx) > 1e-6 then
+                    integer xs = floor(min(x0,x1)),
+                            xe = floor(max(x0,x1))
+                    -- enforce minimum coverage per segment
+
+                    if xe = xs then
+                        -- force at least one sample
+                        atom xm = (x0+x1)/2,
+                             ym = (y0+y1)/2-0.5
+                        integer xi = floor(xm),
+                               flr = floor(ym)
+                        atom frc = ym - flr
+                        plot(canvas, xi, flr,   1-frc)
+                        plot(canvas, xi, flr+1, frc)
+                    else
+                        for x = xs to xe do
+                            atom u = (x-x0)/dx
+--                          if u<0 or u>1 then continue end if
+                            if u>=0 and u<=1 then
+                                atom y = y0 + u*dy,
+                                    yy = y - 0.5
+                                integer flr = floor(yy)
+                                atom frc = yy - flr
+                                plot(canvas, x, flr,   1-frc)
+                                plot(canvas, x, flr+1, frc)
+                            end if
+                        end for
+                    end if
+                end if
+            else
+                if abs(dy) > 1e-6 then
+{rL, gL, bL} = to_rgba(TG_GREEN) -- (temp/diag)
+                    integer ys = floor(min(y0,y1)),
+                            ye = floor(max(y0,y1))
+
+                    -- enforce minimum coverage per segment
+
+                    if ye = ys then
+                        -- force at least one sample
+                        atom xm = (x0+x1)/2-0.5,
+                             ym = (y0+y1)/2
+                        integer yi = floor(ym),
+                               flr = floor(xm)
+                        atom frc = xm - flr
+                        plot(canvas, flr,   yi, 1-frc)
+                        plot(canvas, flr+1, yi, frc)
+                    else
+                        for y = ys to ye do
+                            atom u = (y-y0)/dy
+--                          if u<0 or u>1 then continue end if
+                            if u>=0 and u<=1 then
+                                atom x = x0 + u*dx,
+                                    xx = x - 0.5
+                                integer flr = floor(xx)
+                                atom frc = xx - flr
+                                plot(canvas, flr,   y, 1-frc)
+                                plot(canvas, flr+1, y, frc)
+                            end if
+                        end for
+                    end if
+{rL, gL, bL} = to_rgba(LINE) -- (undo)
+                end if
+            end if
+--/*
+-- after finishing segment
+atom x = p1[1],
+     y = p1[2]
+
+integer xi = floor(x),
+        yi = floor(y)
+
+plot(canvas, xi, yi, 1)
+--*/
+            x0 = x1
+            y0 = y1
+            t = t2
+        end while
+    end for
 end procedure
 
 --Aside: my very first use drew a 600 pixel wide and 420 pixel high curve, and
 --       called itself recursively 2,458 times, with a maximum call depth of a
 --       mere 12, and plotting just 1,230 pixels, pretty good methinks for a
---       wild stab of "dx<=1 and dy<=1". Clearly 615 pixels would not suffice,
+--       wild stab of `dx<=1 and dy<=1`. Clearly 615 pixels would not suffice,
 --       so that puts a hard ceiling of less than twofold improvement on it.
 --       update: with the ceils, just 821 pixel pairs now get plotted.
 --       
@@ -220,7 +474,7 @@ end procedure
 integer wu_d = 1
 procedure wu_bezier(gdx canvas, atom x1, y1, x2, y2, x3, y3, x4, y4)
 --if cbc=0 then
---  ?{"CanvasCubicBezier",x1, y1, x2, y2, x3, y3, x4, y4}
+--  ?{`CanvasCubicBezier`,x1, y1, x2, y2, x3, y3, x4, y4}
 --end if
 --cbc += 1
 --d += 1
@@ -312,27 +566,30 @@ procedure wu_bezier(gdx canvas, atom x1, y1, x2, y2, x3, y3, x4, y4)
              px = (mx+rx)/2,  py = (my+ry)/2,
              qx = (nx+px)/2,  qy = (ny+py)/2
         wu_bezier(canvas, x1, y1, lx, ly, nx, ny, qx, qy)
---      gCanvasPixel(canvas,qx,qy,TG_BLUE) -- (temp)
+--      gDrawPixel(canvas,qx,qy,TG_BLUE) -- (temp)
         wu_bezier(canvas, qx, qy, px, py, rx, ry, x4, y4)
     end if
 --d -= 1
 end procedure
 
+--global procedure gDrawCubicBezier(gcps canvas, atom x1, y1, xc1, yc1, xc2, yc2, x2, y2, colour=-1, object style=-1, integer width=-1)
 procedure xCanvasCubicBezier(gdx canvas, atom x1, y1, xc1, yc1, xc2, yc2, x2, y2, integer style=-1, width=-1, atom colour=-1, bool aa=true)
-    integer pstyle, pwidth, pcolour
-    if style!=-1 then pstyle = gGetAttribute(canvas,"LINESTYLE") gSetAttribute(canvas,"LINESTYLE",style) end if
-    if width!=-1 then pwidth = gGetAttribute(canvas,"LINEWIDTH") gSetAttribute(canvas,"LINEWIDTH",width) end if
-    if colour!=-1 then pcolour = gGetAttribute(canvas,"FGCLR") gSetAttribute(canvas,"FGCLR",colour) end if
+    object pstyle
+    integer pwidth, pcolour
+    if style!=-1 then pstyle = gGetAttribute(canvas,`LINESTYLE`) gSetAttribute(canvas,`LINESTYLE`,style) end if
+--  if style!=-1 then pstyle = gGetIntInt(canvas,`LINESTYLE`) gSetAttribute(canvas,`LINESTYLE`,style) end if
+    if width!=-1 then pwidth = gGetAttribute(canvas,`LINEWIDTH`) gSetAttribute(canvas,`LINEWIDTH`,width) end if
+    if colour!=-1 then pcolour = gGetAttribute(canvas,`FGCLR`) gSetAttribute(canvas,`FGCLR`,colour) end if
     if aa then
 --      wu_d = floor(width/2)
-        wu_d = floor(gGetAttribute(canvas,"LINEWIDTH")/2)
+        wu_d = floor(gGetAttribute(canvas,`LINEWIDTH`)/2)
         wu_bezier(canvas,x1,y1,xc1,yc1,xc2,yc2,x2,y2)
     else
         gDrawCubicBezier(canvas,x1,y1,xc1,yc1,xc2,yc2,x2,y2)
     end if
-    if colour!=-1 then gSetAttribute(canvas,"FGCLR",pcolour) end if
-    if width!=-1 then gSetAttribute(canvas,"LINEWIDTH",pwidth) end if
-    if style!=-1 then gSetAttribute(canvas,"LINESTYLE",pstyle) end if
+    if colour!=-1 then gSetAttribute(canvas,`FGCLR`,pcolour) end if
+    if width!=-1 then gSetAttribute(canvas,`LINEWIDTH`,pwidth) end if
+    if style!=-1 then gSetAttribute(canvas,`LINESTYLE`,pstyle) end if
 end procedure
 
 procedure gCanvasQuadBezier(gdx canvas, atom x1, y1, cx, cy, x2, y2, integer style=-1, width=-1, colour=-1, bool aa=true)
@@ -342,14 +599,14 @@ procedure gCanvasQuadBezier(gdx canvas, atom x1, y1, cx, cy, x2, y2, integer sty
 end procedure
 
 procedure redraw(gdx canvas)
---  integer {w, h} = sq_sub(gGetIntInt(canvas, "DRAWSIZE"),10)
-    integer {w, h} = sq_sub(gGetIntInt(canvas, "SIZE"),10),
+--  integer {w, h} = sq_sub(gGetIntInt(canvas, `DRAWSIZE`),10)
+    integer {w, h} = sq_sub(gGetIntInt(canvas, `SIZE`),10),
             hm200 = h-200
---  gSetAttribute(canvas,"LINESTYLE",TG_DASHED)
+--  gSetAttribute(canvas,`LINESTYLE`,TG_DASHED)
 --  cdCanvasActivate(canvas)
 --  cdCanvasClear(canvas)
 --  if platform()=JS then
---      gSetAttribute(canvas,"LINEWIDTH",iff(wuline?1:4))
+--      gSetAttribute(canvas,`LINEWIDTH`,iff(wuline?1:4))
 --  end if
 --if wuline then
 --  wu_line(canvas,0,h,200,hm200)
@@ -367,18 +624,19 @@ procedure redraw(gdx canvas)
 if wuline then
     wu_ellipse(canvas,200,hm200,200,200)
 --  gDrawArc[with flags|=TG_SECTOR](canvas, 200, 200, 200, 200, 0, 360) 
-    wu_ellipse(canvas,200,hm200,300,100)
+--  wu_ellipse(canvas,200,hm200,300,100)
+    gDrawArcR(canvas,200,hm200,300,100,0,360,45)
 --  wu_ellipse(canvas,200,hm200,300,100,15,50)
 --  wu_ellipse(200,200,300,100,15,85)
 --  gDrawArc(canvas, 205, 205, 300, 100, 15, 85) 
 else
     gDrawArc(canvas,200,hm200,200,200,0,360) 
---  gSetAttribute(canvas,"FGCLR",TG_GREEN)
+--  gSetAttribute(canvas,`FGCLR`,TG_GREEN)
 
 --  gDrawArc[with flags|=TG_SECTOR](canvas, 200, 200, 200, 200, 0, 360) 
-    gDrawArc(canvas,200,hm200,300,100,0,360) 
+    gDrawArc(canvas,200,hm200,300,100,0,360)
 --  gDrawArc(canvas,200,hm200,300,100,15,50) 
---  gSetAttribute(canvas,"FGCLR",LINE)
+--  gSetAttribute(canvas,`FGCLR`,LINE)
 
 end if
 --test - it works (much better) if you draw the polygon /after/ the lines!!
@@ -388,8 +646,8 @@ end if
 --  cdCanvasVertex(canvas,200,200)
 --  cdCanvasEnd(canvas)
 --/test
---  gSetAttribute(canvas,"BG_CLR",BACK)
---  gSetAttribute(canvas,"FG_CLR",LINE)
+--  gSetAttribute(canvas,`BG_CLR`,BACK)
+--  gSetAttribute(canvas,`FG_CLR`,LINE)
 --  gCanvasBezier(canvas,10,10,w-10,10,0,h-10,w-10,h-10)
 --dots = 50
 if wuline then
@@ -402,32 +660,32 @@ else
     gDrawQuadBezier(canvas,10,10,10,h,w,h)
 end if
 --?cbc
---?{"maxd",maxd}
+--?{`maxd`,maxd}
 --?cbp -- 821
 
 --for y=0 to 100 do
 ----?y
 --  for x=0 to 100 do
---      atom c = gCanvasGetPixel(canvas, x+10, y+20)
-----        atom c = iff(y=10?TG_RED:gCanvasGetPixel(canvas, x+10, y+25))
---      gCanvasPixel(canvas, x+100, y+100, c)
+--      atom c = gGetPixel(canvas, x+10, y+20)
+----        atom c = iff(y=10?TG_RED:gGetPixel(canvas, x+10, y+25))
+--      gDrawPixel(canvas, x+100, y+100, c)
 --  end for
 --end for
 end procedure
 
 procedure set_title(gdx dlg)
-    string title = TITLE & iff(wuline?" (anti-aliased)":" (bresenham)")
-    gSetAttribute(dlg,"TITLE",title)
---  bool wuline = gGetAttribute(canvas,"WU_LINE")
---  gSetAttribute(gGetDialog(canvas),"TITLE","WU_LINE: %t",{wu_line})
+    string title = TITLE & iff(wuline?` (anti-aliased)`:` (bresenham)`)
+    gSetAttribute(dlg,`TITLE`,title)
+--  bool wuline = gGetAttribute(canvas,`WU_LINE`)
+--  gSetAttribute(gGetDialog(canvas),`TITLE`,`WU_LINE: %t`,{wu_line})
 end procedure
 
 --function key_handler(gdx dlg, integer c)
 function key_handler(gdx canvas, integer c)
---?{"key_handler",c,{sprintf("#%x",c),gGetKeyName(c)}}
+--?{`key_handler`,c,{sprintf(`#%x`,c),gGetKeyName(c)}}
 --function key_handler(gdx dlg, integer c, ctrl, shift, alt)
 --function key_handler(gdx dlg, integer c, bool ctrl, shift, alt)
---?{"key_handler",c,{sprintf("#%x",c),gGetKeyName(c)},ctrl,shift,alt,gVersion(true)}
+--?{`key_handler`,c,{sprintf(`#%x`,c),gGetKeyName(c)},ctrl,shift,alt,gVersion(true)}
 --sleep(1)
 --DEV make this TG_DEFAULT:
 --  if c=VK_ESC then return TG_CLOSE end if -- (standard practice for me)
@@ -436,7 +694,7 @@ function key_handler(gdx canvas, integer c)
     if c=' ' then
         gdx dlg = gGetDialog(canvas)
         wuline = not wuline
---      gToggleInt(canvas,"WU_LINE")
+--      gToggleInt(canvas,`WU_LINE`)
         set_title(dlg)
         gRedraw(dlg)
 --else
@@ -448,19 +706,17 @@ end function
 
 --gdx canvas = gCanvas()
 --gdx canvas = gCanvas(redraw)
---gdx canvas = gCanvas(redraw,"==",{{"BGCLR",BACK},{"FGCLR",LINE}}),
-gdx canvas = gCanvas(redraw,"BGCLR=PARCHMENT, FGCLR=BLUE"),
---gSetAttribute(canvas, "RASTERSIZE", "640x480")
---gSetHandler(canvas,"REDRAW", redraw)
+--gdx canvas = gCanvas(redraw,`==`,{{`BGCLR`,BACK},{`FGCLR`,LINE}}),
+gdx canvas = gCanvas(redraw,`BGCLR=PARCHMENT, FGCLR=BLUE`),
+--gSetAttribute(canvas, `RASTERSIZE`, `640x480`)
+--gSetHandler(canvas,`REDRAW`, redraw)
 --  dlg = gDialog(canvas)
-    dlg = gDialog(canvas,"SIZE=640x480")
+    dlg = gDialog(canvas,`SIZE=640x480`)
 set_title(dlg)
 --Can we put this on the canvas? - YES!
 --gSetHandler(dlg,`KEY`,key_handler)
 gSetHandler(canvas,`KEY`,key_handler)
---gSetAttribute(canvas, "WU_BLEND", true) -- good!!
---gSetAttribute(canvas, "WU_BLEND", false) -- good!!
 gShow(dlg)
---gSetAttribute(canvas, "RASTERSIZE", NULL)
+--gSetAttribute(canvas, `RASTERSIZE`, NULL)
 gMainLoop()
 

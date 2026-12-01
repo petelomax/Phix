@@ -1,0 +1,46 @@
+--
+-- demo\rosetta\Hungarian_Rings.exw
+-- ================================
+--
+requires(`1.0.6`) -- (not yet shipped)
+without javascript -- (shd be when "")
+include theGUI.e
+
+string ring1 = "RRRRRRRRRRBBBBBBBBBN",
+       ring2 = "YYYYYYYYYRNNNNNNNNNN"
+constant RBNY = {TG_RED,TG_BLUE,TG_BLACK,TG_DARK_YELLOW}
+
+procedure redraw(gdx canvas, integer w, h)
+    atom r = w*.8/(2+sqrt(2)), sr = r/10, d = r*sqrt(2),
+        cx = w/2, lc = cx-d/2, t = (h-2*r)/5,
+        cy = h/2, rc = cx+d/2, b = h-t
+    gDrawCircle(canvas,lc,cy,r,colour:=TG_LIGHT_GREY)
+    gDrawCircle(canvas,rc,cy,r,colour:=TG_LIGHT_GREY)
+    for i=1 to 20 do
+        atom theta = (405-18*i)*TG_DEG2RAD, dx = r*cos(theta), dy = cy-r*sin(theta)
+        gDrawCircle(canvas,lc+dx,dy,sr,true,colour:=RBNY[find(ring1[i],"RBNY")])
+        gDrawCircle(canvas,rc+dx,dy,sr,true,colour:=RBNY[find(ring2[i],"RBNY")])
+    end for
+    gDrawText(canvas,lc,t,"<<= Z",{},TG_C)
+    gDrawText(canvas,lc,b,"<<= X",{},TG_C)
+    gDrawText(canvas,rc,t,"<<= N",{},TG_C)
+    gDrawText(canvas,rc,b,"<<= M",{},TG_C)
+end procedure
+
+procedure key_handler(gdx canvas, integer c)
+    switch upper(c) do
+        case 'Z': ring1 = ring1[2..-1]&ring1[1]; ring2[10] = ring1[5]; ring2[15] = ring1[$]
+        case 'X': ring1 = ring1[$]&ring1[1..-2]; ring2[10] = ring1[5]; ring2[15] = ring1[$]
+        case 'N': ring2 = ring2[2..-1]&ring2[1]; ring1[5] = ring2[10]; ring1[$] = ring2[15]
+        case 'M': ring2 = ring2[$]&ring2[1..-2]; ring1[5] = ring2[10]; ring1[$] = ring2[15]
+        case 'S': for i=1 to 20 do key_handler(canvas,"ZXNM"[rand(4)]) end for
+    end switch
+    gRedraw(canvas)
+end procedure
+
+constant title = `Hungarian Rings`
+gdx canvas = gCanvas(redraw,`BGCLR=PARCHMENT`),
+    dialog = gDialog(canvas,title,`SIZE=800x600`)
+gSetHandler(canvas,`KEY`,key_handler)
+gMainLoop(dialog)
+

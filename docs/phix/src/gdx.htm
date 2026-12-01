@@ -29,10 +29,10 @@
             <a href>sequence</a> of them (which may sometimes contain embedded nulls).
             <br>
             <br>
-            Use this to define interface element variables. As per <i><a href="usingtypes.htm#can">unwise</a></i>, an 
-            <code>if gdx(<i>some_integer</i>) then</code>, whether on desktop/Phix or in a web browser, is just begging 
-            to go wrong, and hence (as below) in fact theGUI.js does not actually bother to define the gdx type at all. 
+            Use this to define interface element variables. As per <i><a href="usingtypes.htm#can">unwise</a></i>, testing 
+            <code>gdx(<i>var</i>)</code> overdoes the <a href>true</a>.
 <!--
+            , and hence (as below) in fact theGUI.js does not actually bother to define the gdx type at all. 
 y code in an application that relies on 
 a gdx is a plain integer, 
           which just happens to be an index into the private tables of theGUI, hence theGUI.js does not even have a fake version, which 
@@ -58,24 +58,29 @@ a gdx is a plain integer,
             Additionally, <small><i>(feel free to fallback to plain integers/objects rather than fret about memorising this lot)</i></small><br>
             A <b><a href="gImage.htm">gdm</a></b> is a <a href>gImage</a> (not a gdx/odd
               -ve<small><sup><a href="#negative" onclick="opentech()">1</a></sup></small>).
-              A <b><a href="gImage.htm">gdn</a></b> is the nullable/sequence version of that.<br>
+            A <b><a href="gImage.htm">gdn</a></b> is the nullable/sequence version of that.<br>
             A <b><a href="gCanvas.htm">gdc</a></b> is a single <a href>gCanvas</a> (which is a gdx) or gdm (which isn&apos;t).<br>
             A <b><a href="gPixbuf.htm">gdp</a></b> is a <a href>gPixbuf</a> (not a gdx/even
               -ve<small><sup><a href="#negative" onclick="opentech()">1</a></sup></small> or a <a href>sequence</a>,
-            designed to support <a href="functions.htm#pbr">automatic pbr</a> in <a href>gPixbuf_from_Pixels</a>).<br>
+              designed to support <a href="functions.htm#pbr">automatic pbr</a> in <a href>gPixbuf_from_Pixels</a>).<br>
             A <b><a href="gCanvas.htm">gcp</a></b> is a gdc(/gdm) or <i>integer</i> gdp.<br>
             A <b><a href="gCanvas.htm">gcps</a></b> is gdc or (any) gdp, used with assert(not sequence(),"gPixbuf must be theGUI-owned") to better place the error.<br>
 
             These six additional types are primarily intended for internal/documentation/clarity purposes, but can freely be used anywhere 
             else they might help. Also, but private, a <b><a href="gGetAttribute.htm">gcx</a></b> is a non-null single gdx or gdm or gdp, 
             with <b><a href="gSetAttribute.htm">gcxs</a></b> the sequence-able version of that, those two intended only for use within
-            theGUI.e itself <small>(and incidentally/again <i>no</i> equivalents in theGUI.js)</small>.<br>
+            theGUI.e itself.<!-- <small>(and incidentally/again <i>no</i> equivalents in theGUI.js)</small>.--><br>
             See the <a href="gPixbuf.htm#fsum">feature summary</a> of gPixbuf, and the <a href="gCanvas.htm#func">gCanvas drawing functions</a> 
             where these are most used. <!--These are all (solely) designed to improve error detection and clarify the documentation,0--> 
 <!--
             It should be obvious when/where you need to/could use gdm/n/p and maybe gcp for (single) images and pixbufs, anywhere an application 
             needs those <i>or</i> gdx should simply fallback to using plain integers.
 -->
+            <br>
+            <br>
+            In summary, these additional types are perhaps over-engineered in an attempt to deliver the best possible error messages, and your
+            own code may benefit from slavishly following the same conventions, but as ever there is no sense putting in more effort than it saves.
+            As noted, <a href>integer</a>/<a href>object</a> are fine instead, but <a href>gdx</a> <i>never</i> is <small>[for the extra 6|8]</small>.
             <br>
          </td>
         </tr>
@@ -85,8 +90,9 @@ a gdx is a plain integer,
          </td>
          <td>
           Supported, or at least understood by pwa/p2js and mapped to "let /*gdx*/" aka (almost) completely ignored, since JavaScript is a 
-          <a href="glossary.htm#typeless">typeless</a> language. As per above, theGUI.js does not even have fake versions of these types.
+          <a href="glossary.htm#typeless">typeless</a> language. 
 <!--        , which 
+        As per above, theGUI.js does not even have fake versions of these types.
           <i>you should never want <small>(or trust)</small> anyway</i> - any code in an application that relies on 
           <code>if gdx(<i>some_integer</i>) then</code>, whether on desktop/Phix or in a web browser, is just begging to go wrong. 
           I suppose you could deliberately set some high bit[s], say #10000 and above to differentiate things but even then you would 
@@ -173,10 +179,11 @@ gdx quit_btn = gButton("Quit",gQuit)
 -->
             <br>
             <br>
-            Note that <a href>gDrawImage</a>() and <a href>gDrawText</a>() are 
-            actually defined with gcp canvas rather than the documented gdc, along with <a href="assert.htm">assert</a>(not gdp), 
-            to provide a more helpfully placed runtime error message. Likewise <a href>gDrawLine</a>() 
-            through to <a href>gDrawRect</a>() actually use gcps+assert instead of gcp.
+            In practice <a href>gDrawImage</a>() and <a href>gDrawText</a>() are actually defined with a <a href>gcp</a> canvas 
+            rather than the documented <a href>gdc</a>, along with <a href="assert.htm">assert</a>(not <a href>gdp</a>), to provide 
+            a more helpfully placed runtime error message. 
+            Likewise <a href>gDrawLine</a>() through to <a href>gDrawRect</a>() actually use <a href>gcps</a>+assert instead of 
+            <a href>gcp</a>.
             <br>
             <br>
             Setting variables of any gdm/gdc/gdp/gcp variables to null, non-integer, or (except gdp) sequence triggers a 
@@ -191,7 +198,7 @@ gdx quit_btn = gButton("Quit",gQuit)
             gdm odd, as -id*2+1 aka -1, -3, -5, .. and using [(-gdm+1)/2] internally, and <br>
             gdp even, as -id*2 aka -2, -4, -6, .. and using [-gdp/2] internally, or a 2d <a href>sequence</a>. <br>
             Under pwa/p2js a gdm is a HtmlElement and although a plain -ve would do, integer gdp follow the same convention.<br>
-            Note that gcp is "weak", in that everything from <a href>gButton</a> to <a href>gTree</a> passes, including a potentially
+            Note gcp is "weak": everything from <a href>gButton</a> to <a href>gTree</a> passes, including a potentially
             unused menubar canvas.<br>
             A gdp being <a href>integer</a> or <a href>sequence</a> determines ownership by theGUI
             or the application proper, but in all cases it means precisely one <a href>gPixbuf</a>, not several. 

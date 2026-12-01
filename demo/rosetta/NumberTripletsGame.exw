@@ -2,6 +2,224 @@
 -- demo\rosetta\NumberTripletsGame.exw
 -- ===================================
 --
+-- DEV gDrawRect is still a wee bit squiffy on WinAPI... [semi-side-stepped, remove LINEWIDTH completely, from both the docs and the code]
+--
+with javascript_semantics
+without debug
+requires(`1.0.6`)
+include theGUI.e
+include builtins\VM\pcfunc.e
+include builtins\pfile.e
+include builtins\VM\pprntfN.e
+include builtins\get_routine_info.e
+include builtins\scanf.e
+include builtins\pdir.e
+include builtins\penv.e
+with debug
+--gUseGTK()
+
+constant title = "Number Triplets Game",
+         background = {"BBBBBBBBB",
+                       "KYPYPYPYK",
+                       "KYPYPYPYK",
+                       "KYPYPYPYK",
+                       "KYPYPYPYK"},
+         ccc = {{'B',TG_BLUE},
+                {'K',TG_BLACK},
+                {'Y',TG_YELLOW},
+                {'P',TG_PARCHMENT},
+                {'R',TG_RED}},
+         {colour_codes,colours} = columnize(ccc),
+         target = {"         ",
+                   "         ",
+                   " 1 2 3 4 ",
+                   " 1 2 3 4 ",
+                   " 1 2 3 4 "}
+sequence board, -- (as per target)
+         board_row_centres,
+         board_col_centres
+integer cursor_row,
+        cursor_col
+bool bTileSelected,
+     bGameOver
+
+procedure new_game(gdx dlg)
+    board = deep_copy(target)
+    string s = shuffle("111222333444")
+    integer sdx = 1
+    for row=3 to 5 do
+        for col=2 to 8 by 2 do
+            board[row][col] = s[sdx]
+            sdx += 1
+        end for
+    end for
+    cursor_row = 1
+    cursor_col = 1
+    bTileSelected = false
+    bGameOver = false
+    board_row_centres = {}
+    board_col_centres = {}
+    gSetAttribute(dlg,"TITLE",title)
+end procedure
+
+procedure redraw(gdx canvas, integer width, height)
+    integer tilew = floor(width/9)-1,
+            tileh = floor(height/5)-1,
+            leftm = floor((width-(tilew*9+10))/2),
+            topm = floor((height-(tileh*5+6))/2)
+    gSetAttribute(canvas,`BGCLR`,TG_DARK_GREY)
+    gSetAttribute(canvas,`FONT`,`Helvetica, bold %d`,{-floor(tileh/2)})
+    board_row_centres = repeat(0,5)
+    board_col_centres = repeat(0,9)
+    for row=1 to 5 do
+--      integer y = height-(topm+tileh*(row-1)+row),
+        integer y = topm+tileh*(row-1)+row,
+                y2 = y+tileh,
+                cy = y+floor(tileh/2)
+        board_row_centres[row] = cy
+        for col=1 to 9 do
+            integer clr = background[row][col]
+            if board[row][col]!=' ' then
+                clr = 'R'
+            end if
+            clr = colours[find(clr,colour_codes)]
+            gSetAttribute(canvas,`FGCLR`,clr)
+            integer x = leftm+tilew*(col-1)+col,
+                    x2 = x+tilew,
+                    cx = x+floor(tilew/2)
+            board_col_centres[col] = cx
+--          gDrawRect(canvas,x,x2,y2,y,true)
+            gDrawRect(canvas,x,y,x2,y2,true)
+--          gDrawRect(canvas,x,y2,x2,y,true)
+            bool bCurrent = (row==cursor_row and col==cursor_col)
+            if bCurrent then
+--              gSetAttribute(canvas,`FGCLR`,TG_GREEN)
+--              gSetAttribute(canvas,`LINEWIDTH`,4)
+--              gSetAttribute(canvas,`LINEWIDTH`,1)
+--              gDrawRect(canvas,x+4,x2-5,y-5,y2+4)
+--              gDrawRect(canvas,x+4,y-5,x2-5,y2+4)
+--              gDrawRect(canvas,x+4,y2+4,x2-5,y-5)
+--              gDrawRect(canvas,x+4,y2-4,x2-5,y+5)
+--              gDrawRect(canvas,x+5,y2-5,x2-6,y+6)
+--              gDrawRect(canvas,x+4,y2-4,x2-5,y+5,true,colour:=TG_GREEN)
+                gDrawRect(canvas,x+4,y+5,x2-5,y2-4,true,colour:=TG_GREEN)
+                gDrawRect(canvas,x+8,y+9,x2-9,y2-8,true)
+--              gDrawRect(canvas,x+4,y+4,x2-4,y2-4,true,colour:=TG_GREEN)
+--              gDrawRect(canvas,x+8,y+8,x2-8,y2-8,true)
+            end if
+            integer ch = board[row][col]
+            if ch!=' ' then
+                clr = iff(bCurrent and bTileSelected?TG_ORANGE:TG_PARCHMENT)
+                gSetAttribute(canvas,`FGCLR`,clr)
+                gDrawText(canvas,cx,cy,""&ch,align:=TG_C)
+            end if
+        end for
+    end for
+end procedure
+
+procedure move(gdx dlg, integer dy, dx, bool bValid)
+    if not bValid then
+        bTileSelected = false
+    else
+        integer ny = cursor_row+dy,
+                nx = cursor_col+dx
+        if bTileSelected then
+            integer tile = board[cursor_row][cursor_col]
+            if board[ny][nx]!=' ' then
+                bTileSelected = false
+            else
+                board[cursor_row][cursor_col] = ' '
+                board[ny][nx] = tile
+                bGameOver = board=target
+                if bGameOver then
+                    gSetAttribute(dlg,"TITLE",title & " - GAME OVER")
+                    bTileSelected = false
+                end if
+            end if
+        end if
+        cursor_row = ny
+        cursor_col = nx
+    end if
+end procedure
+
+procedure key_handler(gdx dlg, integer c)
+    if not bGameOver then
+        if    c=VK_LEFT  then move(dlg, 0,-1, cursor_row=1 and cursor_col>1 )
+        elsif c=VK_RIGHT then move(dlg, 0, 1, cursor_row=1 and cursor_col<9 )
+        elsif c=VK_DOWN  then move(dlg, 1, 0, cursor_row<5 and even(cursor_col) )
+        elsif c=VK_UP    then move(dlg,-1, 0, cursor_row>1 )
+        elsif c=VK_SP then
+            if bTileSelected then
+                bTileSelected = false
+            elsif board[cursor_row][cursor_col]!=' ' then
+                bTileSelected = true
+            end if
+        end if
+    elsif c=VK_SP then
+        new_game(dlg)
+    end if
+    gRedraw(dlg)
+end procedure
+
+function check_position(integer px, py)
+--
+-- convert x,y mouse move/click to row/col
+--
+    if not bGameOver 
+    and board_row_centres!={} then -- (when started with mouse cursor on-board)
+        integer myrow = 1,
+                mxcol = 9
+        for row=1 to 4 do
+            if py>(board_row_centres[row]+board_row_centres[row+1])/2 then
+                myrow = 6-row
+                exit
+            end if
+        end for
+        for col=1 to 8 do
+            if px<(board_col_centres[col]+board_col_centres[col+1])/2 then
+                mxcol = col
+                exit
+            end if
+        end for
+        return {myrow, mxcol}
+    end if
+    return {0,0}
+end function
+
+procedure mouse_move(gdx canvas, integer x, y)
+    integer {myrow, mxcol} = check_position(x,y),
+            dy = cursor_row-myrow,
+            dx = cursor_col-mxcol
+    if (dy=0 and abs(dx)=1)
+    or (dx=0 and abs(dy)=1) then
+        integer c = iff(dy=0?iff(dx=+1?VK_LEFT:VK_RIGHT)
+                            :iff(dy=-1?VK_DOWN:VK_UP))
+        key_handler(canvas, c)
+    end if  
+end procedure
+
+procedure click(gdx canvas, sequence status, integer x, y)
+    if status[1..2]=`LR` then    -- (left button released)
+        integer {myrow, mxcol} = check_position(x,y)
+        if myrow = cursor_row
+        and mxcol = cursor_col then
+            key_handler(gGetDialog(canvas),VK_SP) -- pickup/drop
+        else
+            -- fallback in case no hover, eg on tablet/phone(?)
+            mouse_move(canvas,x,y)
+        end if
+    end if
+end procedure
+
+gdx canvas = gCanvas(redraw,"SIZE=640x340"),
+    dlg = gDialog(canvas,title)
+gSetHandler(canvas,`MOUSEMOVE`,mouse_move)
+gSetHandler(canvas,`CLICK`,click)
+gSetHandler(dlg,`KEY`,key_handler)
+new_game(dlg)
+gMainLoop(dlg)
+
+--/*
 with javascript_semantics
 without debug
 include pGUI.e
@@ -247,3 +465,4 @@ procedure main()
     end if
 end procedure
 main()
+--*/

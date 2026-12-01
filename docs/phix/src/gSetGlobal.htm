@@ -154,9 +154,12 @@
           (write only, desktop/Phix only and/or quite different for JS) Enable selected diagnostic messages from theGUI, see the source code 
           of gSetGlobal() for more details. The main idea is you don&apos;t have to run around switching things off to run or debug something
           else, and it is far easier to uncomment some gSetGlobal("DIAGNOSTICS",?) statements when you thought you were done but were not,
-          and (importantly) perfectly possible to debug two or more things in parallel.<br>
+          and (critically) perfectly possible to debug two or more things in parallel.<br>
           Naturally diagnostics are a fast-moving target, extended on a whim, and ideally becoming forever useless once a bugfix is applied.
           Keeping the docs up-to-date would be a tedious, thankless, and frankly utterly pointless exercise.<br>
+          However, for convenience, here is an almost certainly out-of-date list of settings: true, false, `MARGINS`, `SET_NORM`, `SET_USER`,
+          `SB_INFO`, `DF_SET_WH`, `DF_SET_XY`, `DUMPONREDRAW`, `DUMPONRESIZE`, `DUMP_NOW`, `BGCLR`, `ignore_TextExtent_errors`, but you still 
+          have to examine the source code to find out any more than that.<br>
           Obviously if you&apos;re not actively debugging theGUI.e/js itself, you should simply never have to bother with this at all.
           <br>
           <br>
@@ -198,17 +201,30 @@
             <br>
             <br>
             Each idle action must (eventually) terminate itself, and <!--(possibly unlike some legacy code) -->
-            gSetGlobal(`IDLE_ACTION`,<a href>NULL</a>) is specifically prohibited. 
-            Internally theGUI maintains a stack of idle routines, and promotes normal above low priority entries. [Which also happens to be the reason why 
-            it is non-readable, and besides not only does <a href>TG_IGNORE</a> permanently discard it, you&apos;ll know anyway 
-            precisely which routine is active when it calls the active routine!]
+            gSetGlobal(`IDLE_ACTION`,<a href>NULL</a>) is specifically prohibited.<br>
+            Internally theGUI maintains a stack of idle routines, and promotes normal above low priority entries.<br>
             For instance, a <a href>gTree</a>() uses a low-priority idle/redraw task to determine the widest visible node, so it can set the 
-            <a href>VIEWPORT</a> correctly, and there may well be things which are a tad more urgent than that, not least perhaps 
-            being deferred loading of the very tree nodes it should be measuring.
+            <a href>VIEWPORT</a> correctly, and there may well be things which are a tad more urgent than that, not least perhaps being deferred 
+            loading of the very tree nodes it should be measuring.
+            <br>
+            <br>
+            The existence of a stack of them also happens to be the reason why it is non-readable, and besides not only does <a href>TG_IGNORE</a> 
+            permanently discard it, you&apos;ll know anyway precisely which routine is active when it calls the active routine! 
+            For convenience, however, you can query "IDLE_ACTION?" which returns <a href>true</a> if there is an(/are any) active normal priority 
+            idle routine(s), <a href>false</a> if there are none or only low-priority ones.
+            That should help in cases where you need to be certain it is running, though in practice it would be an utterly neglible overhead to slap 
+            multiple copies of the same idle routine onto the stack, as long as it shuts itself down efficiently when there is nothing left to do. 
+            Note I was thinking in terms of once per user interaction, and I certainly wouldn&apos;t want you to think I just gave you the green light 
+            to continuously re-add it 50,000 times per second: that you&apos;d notice.
 <!-- DEV bluff? testme. --]
             <small>[It is in fact GTK3 which foists the slightly clunky idle/redraw mechanism on us, since who in their right mind would <i>ever</i> want 
                     to measure text widths <i>outside</i> a redraw? <small>&lt;/sarcasm&gt;</small>]</small>
 -->
+            <br>
+            <br>
+            Typically I would expect an application to only have a single idle routine, though as just hinted that may not always be practical,
+            and of course unless it is the only normal priority task that "IDLE_ACTION?" check will be insufficient to determine a particular one 
+            is running: for that you&apos;d need to carefully maintain your own flags.
             <br>
             <br>
             Ideally the idle process should return twenty or at the very least five times per second, to keep the system responsive. <br>
@@ -237,7 +253,7 @@
             <a href="javascript:ExternalLink('ext373');" title='https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback'
             id="ext373" style="color:#9B5565" >MDN</a> as experimental, but that has not changed since 2015. Note that according to 
             <a href="javascript:ExternalLink('ext382');" title='https://caniuse.com/requestidlecallback'
-            id="ext382" style="color:#9B5565" >caniuse.com</a> for this to work in Safari you (and/or you users) must enable requestIdleCallback 
+            id="ext382" style="color:#9B5565" >caniuse.com</a> for this to work in Safari you (and/or your users) must enable requestIdleCallback 
             in Experimental (Webkit) Features, and the same may be true for Chrome on macOS (not that desktop/Phix works on macOS, yet).<br>
 <!--
             Also note I am not quite sure what "current loop will be closed" above means for TG_CLOSE returns, so TG_CLOSE and TG_IGNORE do
@@ -260,6 +276,30 @@ t//         on GTK3, WinAPI, and under p2js.
             <br>
             <br>
             See Also: <a href>gTimer</a>, <a href="mthread.htm">multithreading</a>.
+          <br><a name=SINGLE_INSTANCE></a>
+         </td>
+        </tr>
+        <tr>
+         <td>
+          SINGLE_INSTANCE
+         </td>
+         <td>
+          <a href="!MARGIN"><span class="illegal">(wip, Windows-only, see note)</span></a><br>
+            Implements single instance handling.
+            <br>
+            <br>
+            function single_instance(nullable_string data)<br>
+            if data is NULL, theGUI needs an application-unique name, such as "gVidCVut" (for ipc and sockets use).<br>
+            A string data is the payload from the second instance (about to kill itself) to the primary instance, which is
+            constructed from <a href>command_line</a>(), tab-delimited, with the return value being ignored.
+            <br>
+            <br>
+            Linux: As yet, theGUI.e does not even include <a href="sockets.htm">builtins\sockets.e</a>, which itself still
+            needs work to be made Linux-compatible. It should construct a socket name such as "\0gVidCut" <small>[whereas Windows 
+            uses WM_COPYDATA]</small>, and implement g_io_add_watch() and friends as detailed in demo\theGUI\single_instance.exw,
+            and o/c all that gumph deleted along with replacing the ugly polling method in that file once it all works.
+            May also need <a href="ipc.htm">builtins\ipc.e</a> buffing up a bit on the Linux side, but I don&apos;t remember 
+            anything specifically lacking in that regard.
          </td>
         </tr>
         <tr>

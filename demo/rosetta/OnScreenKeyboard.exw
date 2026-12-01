@@ -29,10 +29,7 @@ bool bNumLock = gGetGlobal(`NUMLOCK`),
      bCapsLock = gGetGlobal(`CAPLOCK`),
      bScrollLock = gGetGlobal(`SCRLOCK`),
      -- note: not distinguishing left/rights here
-     bCtrl = false,
-     bShift = false,
-     bAlt = false,
-     bWin = false
+     bCtrl = false, bShift = false, bAlt = false, bWin = false
 
 procedure key_rect(gdx canvas,atom kl,kt,kr,kb,key)
     key_tops = append(key_tops,{kl,kt,kr,kb,key})
@@ -52,10 +49,8 @@ procedure redraw(gdx canvas, integer w,h)
     integer ox = floor((w-width)/2),    -- top right coords
             oy = floor((h-height)/2)
     gDrawRect(canvas,ox,oy,ox+width,oy+height,true,colour:=TG_BLACK)
-    atom kl = ox+2, 
-         kt = oy+2,
-         kx = ox+keysize/2+1,
-         ky = oy+keysize/2+1
+    atom kl = ox+2,  kx = ox+keysize/2+1,
+         kt = oy+2,  ky = oy+keysize/2+1
     string normal_font = sprintf("Sans, %d",keysize/3.5),
             small_font = sprintf("Sans, %d",keysize/4.5)
     gSetAttribute(canvas,`FGCLR`,TG_WHITE)
@@ -148,16 +143,15 @@ procedure redraw(gdx canvas, integer w,h)
         ky += keysize
     end for
     for i,b in {bNumLock,bCapsLock,bScrollLock} do
-        if b then
-            atom x = ox+(82/3+i-2)*keysize*3/4
-            string txt = {"Num","Caps","Scroll"}[i]
-            gDrawCircle(canvas,x,oy+keysize/3,3,true,TG_GREEN)
-            gDrawText(canvas,x,oy+keysize/2,txt,{},TG_S,style:=small_font)
-        end if
+        atom x = ox+(82/3+i-2)*keysize*3/4,
+             clr = iff(b?TG_WHITE:TG_SLATE)
+        string txt = {"Num","Caps","Scroll"}[i]
+        if b then gDrawCircle(canvas,x,oy+keysize/3,3,true,TG_GREEN) end if
+        gDrawText(canvas,x,oy+keysize/2,txt,{},TG_S,0,clr,style:=small_font)
     end for
 end procedure
 
-local procedure mousemove(gdx canvas, integer x,y)
+procedure mousemove(gdx canvas, integer x,y)
     integer was_hov = hov
     hov = 0
     for i,rect in key_tops do
@@ -175,7 +169,7 @@ local procedure mousemove(gdx canvas, integer x,y)
     end if
 end procedure
 
-local procedure mouseleave(gdx canvas)
+procedure mouseleave(gdx canvas)
     hov = 0
     gRedraw(canvas)
 end procedure
@@ -208,29 +202,27 @@ end function
 local procedure click(gdx canvas, sequence status, integer x,/*y*/)
     if hov and status[1..2]=`LS` then
         integer key = key_tops[hov][$] 
-        if key=VK_NUMLOCK then bNumLock = not bNumLock end if
-        if key=VK_CAPSLOCK then bCapsLock = not bCapsLock end if
-        if key=VK_SCROLL then bScrollLock = not bScrollLock end if
-        if key=VK_LSHIFT or key=VK_RSHIFT then bShift = not bShift end if
-        if key=VK_LCTRL or key=VK_RCTRL then bCtrl = not bCtrl end if
-        if key=VK_LALT or key=VK_RALT then bAlt = not bAlt end if
-        if key=VK_LWIN or key=VK_RWIN then bWin = not bWin end if
-        if bShift then
-            integer sdx = find(key,SHIFTK)
-            if sdx then key = SHIFTS[sdx] end if
-        end if
-        if not bNumLock and x>=xNumPad then
-            integer ndx = find(key,NPSHFT)
-            if ndx then key = NPSHFS[ndx] end if
-        end if
-        log_key(canvas,key)
-        gRedraw(canvas)
-        if not find(key,{VK_LSHIFT,VK_RSHIFT,
-                         VK_LCTRL,VK_RCTRL,
-                         VK_LALT,VK_RALT,
-                         VK_LWIN,VK_RWIN}) then
-            {bCtrl,bShift,bAlt,bWin} = {false,false,false,false}
-        end if
+        switch key do
+            case VK_NUMLOCK:            bNumLock = not bNumLock
+            case VK_CAPSLOCK:           bCapsLock = not bCapsLock
+            case VK_SCROLL:             bScrollLock = not bScrollLock
+            case VK_LSHIFT, VK_RSHIFT:  bShift = not bShift
+            case VK_LCTRL, VK_RCTRL:    bCtrl = not bCtrl
+            case VK_LALT, VK_RALT:      bAlt = not bAlt
+            case VK_LWIN, VK_RWIN:      bWin = not bWin
+            else
+                if bShift then
+                    integer sdx = find(key,SHIFTK)
+                    if sdx then key = SHIFTS[sdx] end if
+                end if
+                if not bNumLock and x>=xNumPad then
+                    integer ndx = find(key,NPSHFT)
+                    if ndx then key = NPSHFS[ndx] end if
+                end if
+                log_key(canvas,key)
+                gRedraw(canvas)
+                {bCtrl,bShift,bAlt,bWin} = {false,false,false,false}
+        end switch
     end if
 end procedure
 

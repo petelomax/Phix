@@ -1380,10 +1380,8 @@ procedure AutoGlabel(integer opcode, string glabel, sequence filename)
 end procedure
 
 integer IAEType
-integer do6
-        do6 = 0
-global sequence sq6         -- sqAble but for opJcc 
-    sq6 = repeat(0,6)
+integer do6 = 0
+global sequence sq6 = repeat(0,6)       -- sqAble but for opJcc 
 
 -- Warning: sideeffects (last parameter) is not actually used, or rather
 --          it gets clobbered when the real thing is actually compiled.
@@ -1788,19 +1786,28 @@ global procedure syminit()
     initialConstant("C_BYTE",       #01000001)  -- an 8 bit signed integer
 --  initialConstant("C_CHAR",       #01000001)  -- an 8 bit signed?? integer
     Alias("C_CHAR",symlimit)
+    Alias("C_INT8",symlimit)
     initialConstant("C_UBYTE",      #02000001)  -- an 8 bit unsigned integer
 --  initialConstant("C_UCHAR",      #02000001)  -- an 8 bit unsigned?? integer
     Alias("C_UCHAR",symlimit)
+    Alias("C_UINT8",symlimit)
     initialConstant("C_SHORT",      #01000002)  -- a 16 bit signed integer
 --  initialConstant("C_WORD",       #01000002)
     Alias("C_WORD",symlimit)
+    Alias("C_INT16",symlimit)
     initialConstant("C_USHORT",     #02000002)                      -- a 16 bit unsigned integer
+    Alias("C_UINT16",symlimit)
     initialConstant("C_INT",        #01000004)  Z_int = symlimit    -- a 32 bit signed integer
-    initialConstant("C_UINT",       #02000004)  T_uint = symlimit   -- a 32 bit unsigned integer
-    initialConstant("C_INT64",      #01000008)  T_int64 = symlimit  -- a 64 bit signed integer
-    initialConstant("C_QWORD",      #02000008)  T_uint64 = symlimit -- a 64 bit unsigned integer
+    Alias("C_INT32",symlimit)
     Alias("C_BOOL",Z_int)
+    initialConstant("C_UINT",       #02000004)  T_uint = symlimit   -- a 32 bit unsigned integer
+    Alias("C_UINT32",symlimit)
     Alias("C_DWORD",T_uint)
+    initialConstant("C_INT64",      #01000008)  T_int64 = symlimit  -- a 64 bit signed integer
+    Alias("C_LONGLONG",symlimit)
+    initialConstant("C_QWORD",      #02000008)  T_uint64 = symlimit -- a 64 bit unsigned integer
+    Alias("C_UINT64",symlimit)
+    Alias("C_ULONGLONG",symlimit)
 --25/1/20 replaced with Alias_C_flags():
 --/*
     integer long  = iff(machine_bits()=32 or platform()=WINDOWS?#01000004:#01000008),
@@ -1838,6 +1845,10 @@ global procedure syminit()
 --  initialConstant("C_FLT64",      #03000008)  -- (DEV/SUG)
 --  initialConstant("C_FLT80",      #0300000A)  -- (DEV/SUG)??
 --  initialConstant("C_DWORDLONG",  #03000008)  [DEV? (has also surfaced as #03000002, I say "it shd be #02000008!?")]
+
+    initialConstant("C_STRING",     17) -- an ascii or utf8 string
+    initialConstant("C_WSTRING",    18) -- a wide or utf-16 string
+    initialConstant("C_VOID",       25) -- nothing
 
 --  signedmbi = iff(X64=0?#01000004:#01000008)
 --  unsignmbi = iff(X64=0?#02000004:#02000008)
@@ -2680,6 +2691,7 @@ end if
 --  initialAutoEntry("binary_search",           S_Func,"FOP",   "bsearch.e",0,E_none)
     initialAutoEntry("binary_index",            S_Func,"FOPIII","bsearch.e",0,E_none,2)
     initialAutoEntry("binary_search",           S_Func,"FOPIII","bsearch.e",0,E_none,2)
+--  initialAutoEntry("c_type",                  S_Type,"TI",    "VM\\pcfunc.e",0,E_none)
     initialAutoEntry("chdir",                   S_Func,"FP",    "pchdir.e",0,E_other)
     initialAutoEntry("check_break",             S_Func,"F",     "pbreak.e",0,E_other)
     initialAutoEntry("lambda",                  S_Type,"TO",    "closures.e",0,E_none)
@@ -2706,12 +2718,13 @@ end if
     initialAutoEntry("db_insert",               S_Func,"FOO",   "database.e",0,E_other)
     initialAutoEntry("db_table_size",           S_Func,"F",     "database.e",0,E_other)
     initialAutoEntry("db_compress",             S_Func,"F",     "database.e",0,E_other)
-    initialAutoEntry("define_c_func",           S_Func,"FOOPNI","VM\\pcfunc.e",0,E_none,4)
-    initialAutoEntry("define_c_proc",           S_Func,"FOOPI", "VM\\pcfunc.e",0,E_none,3)
+    initialAutoEntry("define_c_func",           S_Func,"FOOPIII","VM\\pcfunc.e",0,E_other,4)
+    initialAutoEntry("define_c_proc",           S_Func,"FOOPII","VM\\pcfunc.e",0,E_other,3)
     initialAutoEntry("delete_file",             S_Func,"FS",    "pfile.e",0,E_other)
     initialAutoEntry("destroy_dictf",           S_Func,"PI",    "dict.e",0,E_other)         T_destroy_dictf = symlimit
     initialAutoEntry("day_of_year",             S_Func,"FOII",  "pdates.e",0,E_none,1)
     initialAutoEntry("days_in_month",           S_Func,"FOI",   "pdates.e",0,E_none,1)
+    initialAutoEntry("define_c_struct",         S_Func,"FPI",   "VM\\pcfunc.e.e",0,E_other,1)
 --DEV (needs MARKTYPES...)
 --  initialAutoEntry("dictionary",              S_Type,"TI",    "dict.e",0,E_none)
     initialAutoEntry("dict_size",               S_Func,"FI",    "dict.e",0,E_none,0)
@@ -2819,7 +2832,7 @@ end if
     initialAutoEntry("routine_id",              S_Func,"FP",    "VM\\prtnidN.e",0,E_none)   T_routine = symlimit
     initialAutoEntry("set_file_date",           S_Func,"FSI",   "pfile.e",0,E_other,1)
     initialAutoEntry("set_size",                S_Func,"FO",    "sets.e",0,E_other)
-    initialAutoEntry("sizeof",                  S_Func,"FI",    "dll.e",0,E_none)
+    initialAutoEntry("sizeof",                  S_Func,"FI",    "VM\\pcfunc.e",0,E_none)
     initialAutoEntry("square_free",             S_Func,"FNI",   "pfactors.e",0,E_none,1)
     initialAutoEntry("still_has_delete_routine",S_Func,"FOI",   "hasdel.e",0,E_none,1)
     initialAutoEntry("struct",                  S_Type,"TO",    "structs.e",0,E_none)           Z_struct = symlimit
@@ -2831,6 +2844,7 @@ end if
 --DEV (needs MARKTYPES)
 --  initialAutoEntry("timedate",                S_Type,"TO",    "timedate.e",0,E_none)
     initialAutoEntry("to_integer",              S_Func,"FSII",  "to_int.e",0,E_none,1)
+    initialAutoEntry("use_libffi",              S_Func,"FIS",   "VM\\pcfunc.e",0,E_other,1)
     initialAutoEntry("save_bitmap",             S_Func,"FPP",   "image.e",0,E_other)
 --DEV document/test/remove:
     initialAutoEntry("TlsAlloc",                S_Func,"F",     "ptls.ew",0,E_other)
@@ -2861,7 +2875,7 @@ end if
     initialAutoEntry("bits_to_int",             S_Func,"FP",    "machine.e",0,E_none)
     initialAutoEntry("ceil",                    S_Func,"FN",    "pmaths.e",0,E_none)
     --DEV or is c_func an object result?? (eg C:\Program Files\Phix\demo\SUDOKU\EuWinGUI.ew:359)
-    initialAutoEntry("c_func",                  S_Func,"FIP",   "VM\\pcfunc.e",0,E_all)
+--  initialAutoEntry("c_func",                  S_Func,"FIP",   "VM\\pcfunc.e",0,E_all)
     initialAutoEntry("call_back",               S_Func,"FO",    "VM\\pcfunc.e",0,E_none)
     initialAutoEntry("create_thread",           S_Func,"FIPI",  "VM\\pThreadN.e",0,E_other,2)
     initialAutoEntry("define_c_var",            S_Func,"FNS",   "VM\\pcfunc.e",0,E_none)
@@ -3105,6 +3119,7 @@ end if
 --end if
     initialAutoEntry("add_member",          S_Func,"FOO",   "sets.e",0,E_none)          T_add_member = symlimit
     initialAutoEntry("add_members",         S_Func,"FOP",   "sets.e",0,E_none)          T_add_members = symlimit
+    initialAutoEntry("c_func",              S_Func,"FIP",   "VM\\pcfunc.e",0,E_all)
     initialAutoEntry("call_lambda",         S_Func,"FOO",   "closures.e",0,E_none,1)
     initialAutoEntry("count_bits",          S_Func,"FOI",   "shift_bits.e",0,E_none,1)
     initialAutoEntry("day_of_week",         S_Func,"FOIII", "pdates.e",0,E_none,1)
@@ -3198,10 +3213,10 @@ end if
     initialAutoEntry("sq_gt",               S_Func,"FOO",   "psqop.e",opJgt,E_none) --23/3: opSgt)
     initialAutoEntry("sq_ge",               S_Func,"FOO",   "psqop.e",opJge,E_none) --23/3: opSge)
     do6 = 0
-    initialAutoEntry("sq_int",              S_Func,"FO",    "psqop.e",0,E_none) --23/3: opInt)
-    initialAutoEntry("sq_atom",             S_Func,"FO",    "psqop.e",0,E_none) --23/3: opAtom)
-    initialAutoEntry("sq_str",              S_Func,"FO",    "psqop.e",0,E_none) --23/3: opStr)
-    initialAutoEntry("sq_seq",              S_Func,"FO",    "psqop.e",0,E_none) --23/3: opSq)
+--  initialAutoEntry("sq_int",              S_Func,"FO",    "psqop.e",0,E_none) --23/3: opInt)
+--  initialAutoEntry("sq_atom",             S_Func,"FO",    "psqop.e",0,E_none) --23/3: opAtom)
+--  initialAutoEntry("sq_str",              S_Func,"FO",    "psqop.e",0,E_none) --23/3: opStr)
+--  initialAutoEntry("sq_seq",              S_Func,"FO",    "psqop.e",0,E_none) --23/3: opSq)
     initialAutoEntry("sq_abs",              S_Func,"FO",    "psqop.e",0,E_none)         --T_sqabs = symlimit
     initialAutoEntry("sq_add",              S_Func,"FOO",   "psqop.e",opAdd,E_none)
     initialAutoEntry("sq_sub",              S_Func,"FOO",   "psqop.e",opSub,E_none)

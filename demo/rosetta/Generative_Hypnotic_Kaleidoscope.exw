@@ -1,0 +1,104 @@
+--
+-- demo\rosetta\Generative_Hypnotic_Kaleidoscope.exw
+-- =================================================
+--
+with javascript_semantics
+--requires(64,true)
+--requires(`1.0.6`)
+include theGUI.e
+--gUseGTK()
+
+constant TITLE = `Generative Hypnotic Kaleidoscope`
+
+atom angle = 0.0,
+     phase = 0.0,
+     fx    = 3.0,
+     fy    = 4.0,
+     shift = 0.0
+
+-- Evaluates position {x,y} and tangent velocity {dx/dt,dy/dt} at parameter t
+function eval_lissajous(atom t, cx, cy, radius)
+    atom a = fx*t+phase,
+         b = fy*t,
+         g = t+angle,
+
+        sa = sin(a), ca = cos(a),
+        sb = sin(b), cb = cos(b),
+        sg = sin(g), cg = cos(g),
+
+         x = cx+radius*sa*cg,
+         y = cy+radius*sb*sg,
+
+        -- Analytical derivatives with respect to t (product rule)
+        vx = radius*(fx*ca*cg-sa*sg),
+        vy = radius*(fy*cb*sg+sb*cg)
+
+    return {x,y,vx,vy}
+end function
+
+constant steps = 120
+
+procedure redraw(gdx canvas, integer w, h)
+    atom cx = w/2,
+         cy = h/2,
+         radius = min(w,h)*26/60,
+         dt = 2*PI/steps,
+         k  = dt/3,  -- Hermite-to-cubic-Bezier tangent scale factor
+         {px,py,pvx,pvy} = eval_lissajous(0,cx,cy,radius)
+
+    for i=1 to steps do
+        atom t = i*dt,
+             {tx,ty,tvx,tvy} = eval_lissajous(t,cx,cy,radius),
+
+            -- Cubic Bezier endpoints & control points
+            x2 = px+k*pvx, y2 = py+k*pvy,
+            x3 = tx-k*tvx, y3 = ty-k*tvy
+
+        -- Continuously changing RGB gradient
+        integer r = floor(255*abs(sin(t+shift*0.02))),
+                g = floor(255*abs(sin(t+2+shift*0.03))),
+                b = floor(255*abs(sin(t+4+shift*0.01))),
+              clr = rgba(r,g,b)
+
+        gDrawCubicBezier(canvas,px,py,x2,y2,x3,y3,tx,ty,clr)
+
+        -- 180-degree kaleidoscopic mirror symmetry
+        gDrawCubicBezier(canvas,w-px,h-py,
+                                w-x2,h-y2,
+                                w-x3,h-y3,
+                                w-tx,h-ty,clr)
+
+        {px,py,pvx,pvy} = {tx,ty,tvx,tvy}
+    end for
+end procedure
+
+procedure action(gdx timer)
+    angle += 0.015
+    phase += 0.03
+    shift += 1.0
+    gdx dlg = gGetAttribute(timer,`USER_DATA`)
+    gRedraw(dlg)
+end procedure
+
+function key_handler(gdx canvas, integer c)
+    gdx timer = gGetAttribute(canvas,`USER_DATA`)
+    if c=' ' then
+        gToggleInt(timer,`RUN`)
+    elsif upper(c)='N' then
+        fx = rand(7)
+        fy = rand(7)
+        phase = (rand(10)-1)*0.5
+        if not gGetInt(timer,`RUN`) then
+            gRedraw(gGetDialog(canvas))
+        end if
+    end if
+    return TG_DEFAULT
+end function
+
+gdx canvas = gCanvas(redraw,`BGCLR=BLACK`),
+    dlg    = gDialog(canvas,TITLE,`SIZE=600x600`),
+    timer  = gTimer(action,33,true,dlg) -- ~30 FPS
+gSetHandler(canvas,`KEY`,key_handler)
+gSetAttribute(canvas,`USER_DATA`,timer)
+gMainLoop(dlg)
+

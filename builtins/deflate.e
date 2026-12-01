@@ -14,10 +14,9 @@ local function find_dll(string dll_name)
     atom res = open_dll(dll_name,false)
     if res=NULL then
         -- try to load from \builtins
-        sequence s = include_paths()
-        for i=1 to length(s) do
-            if match("builtins",s[i]) then
-                res = open_dll(join_path({s[i],dll_name}),false)
+        for p in include_paths() do
+            if match("builtins",p) then
+                res = open_dll(join_path({p,dll_name}),false)
                 if res!=NULL then exit end if
             end if
         end for

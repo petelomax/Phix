@@ -1,0 +1,149 @@
+﻿--
+-- demo\rosetta\Cube_Collector_Game.exw
+-- ====================================
+--
+requires(`1.0.6`) -- (not yet shipped)
+without javascript -- (shd be when "")
+include theGUI.e
+
+bool bDrawWallsAndCeiling = false
+
+constant hh = 10,   -- half grid|3D space
+         nt = hh*2, -- no of tiles|squares
+         nl = nt+1, -- no of lines for nt
+         Floor = nl,
+         Ceil = 1,
+         Back = nl,
+         Front = 1,
+         Left = 1,
+         Right = nl
+
+object wh = NULL
+sequence sxyz, -- screen co-ordinates point lookup table, for any x,y,z
+         pxyz,  -- player / ball position (lfb corner)
+         bxyz    -- box             ""        ""
+enum X,Y,Z
+integer score
+
+procedure reset(integer w, h)
+    atom cx = w/2,      -- centre
+         cy = h/2,      --  point
+         fl = w/2,      -- focal length
+          d = h,        -- depth
+         tw = w*.9/nt,  -- tile width
+         th = h*.9/nt   -- tile height
+    -- Building a complete lookup table is a smidge OTT,
+    -- but certainly simplifies the drawing code lots!!
+    -- Anyway, s'only 9,261 points so who really cares?
+    sxyz = repeat(repeat(repeat(0,nl),nl),nl)
+    for x=1 to nl do
+        atom xtw = (x-hh-1)*tw
+        for y=1 to nl do
+            atom yth = (y-hh-1)*th
+            for z=1 to nl do
+                atom f = fl/(fl+(z-1)*d/nl)
+                sxyz[x][y][z] = {floor(f*xtw+cx),
+                                 floor(f*yth+cy)}
+            end for
+        end for
+    end for
+    wh = {w,h}
+    bxyz = {14,19,6}        -- {4,1,-4}, I think
+    pxyz = {10,19,10}       -- {0,1,0), I thinnnk
+    score = 0
+end procedure
+
+procedure redraw(gdx canvas, integer w, h)
+    if wh!={w,h} then reset(w,h) end if
+    sequence pl = sxyz[Left], 
+             pr = sxyz[Right],
+             fc = {Floor} -- [and Ceil]
+    gSetAttribute(canvas,`FGCLR`,TG_GREY)
+    if bDrawWallsAndCeiling then
+        -- back wall:
+        for sx in sxyz do -- vertical lines
+            gDrawLine(canvas,sx[Ceil][Back],sx[Floor][Back])
+        end for
+        for y,yf in pl do -- horizontal lines
+            sequence yb = pr[y] 
+            gDrawLine(canvas,yf[Back],yb[Back])
+            -- and sides (horizontals only here)
+            gDrawLine(canvas,yf[Back],yf[Front])
+            gDrawLine(canvas,yb[Back],yb[Front])
+        end for
+        fc = {Floor,Ceil}
+    end if
+    -- floor/ceiling:
+    for sx in sxyz do -- depth lines
+        for y in fc do
+            gDrawLine(canvas,sx[y][Back],sx[y][Front])
+        end for
+    end for
+    for z=1 to nl do -- horizontal lines
+        for y in fc do
+            sequence l = pl[y][z],
+                     r = pr[y][z]
+            gDrawLine(canvas,l,r)
+            if y=Ceil then
+                -- and sides (verticals here)
+                gDrawLine(canvas,l,pl[Floor][z])
+                gDrawLine(canvas,r,pr[Floor][z])
+            end if
+        end for
+    end for
+    -- the green box and red ball, depth first:
+    for bBall in iff(bxyz[Z]<pxyz[Z]?{true,false}:{false,true}) do
+        if bBall then
+            integer {x,y,z} = pxyz,
+                  {flx,fuy} = sxyz[x][y][z],
+                  {brx,bdy} = sxyz[x+1][y+1][z+1]
+            atom cx = (flx+brx)/2,  -- centre
+                 cy = (fuy+bdy)/2,  --  point
+                  r = 9-(z-1)/4 -- smaller afar
+            gDrawCircle(canvas,cx,cy,r,true,TG_RED)
+        else
+            integer {x,y,z} = bxyz,
+                    {{flx,fuy},{blx,buy}} = sxyz[x][y][z..z+1],
+                    {{frx,fdy},{brx,bdy}} = sxyz[x+1][y+1][z..z+1]
+            sequence l = {{flx,fdy},{flx,fuy},{blx,buy},{blx,bdy}},
+                     r = {{frx,fdy},{frx,fuy},{brx,buy},{brx,bdy}},
+                     u = {{flx,fuy},{blx,buy},{brx,buy},{frx,fuy}},
+                     d = {{flx,fdy},{blx,bdy},{brx,bdy},{frx,fdy}},
+                     f = {{flx,fdy},{flx,fuy},{frx,fuy},{frx,fdy}}
+            if x<10 then l = r end if -- right visible, left not
+            if y>10 then d = u end if -- top visible, bottom not
+            for poly in {l,d,f} do -- front always vis, back not
+                gDrawPolygon(canvas,poly,true,TG_GREEN)
+                gDrawPolygon(canvas,poly,false,TG_DARK_GREY)
+            end for
+        end if
+    end for
+    gDrawText(canvas,5,5,"Score: %d",{score},TG_SE,0,{TG_BLACK,TG_LIGHT_GREY})
+end procedure
+
+procedure key_handler(gdx canvas, integer c, bool ctrl)
+    switch c do
+        case VK_UP:     if ctrl then pxyz[Z] = min(pxyz[Z]+1,20)
+                                else pxyz[Y] = max(pxyz[Y]-1,1) end if
+        case VK_DOWN:   if ctrl then pxyz[Z] = max(pxyz[Z]-1,1)
+                                else pxyz[Y] = min(pxyz[Y]+1,20) end if
+        case VK_LEFT:   pxyz[X] = max(pxyz[X]-1,1)
+        case VK_RIGHT:  pxyz[X] = min(pxyz[X]+1,20)
+        case 'c','C':   bDrawWallsAndCeiling = not bDrawWallsAndCeiling
+        case 'n','N':   wh = NULL -- new game
+    end switch
+    atom {xd,yd,zd} = sq_sub(pxyz,bxyz)
+    if sqrt(xd*xd+yd*yd+zd*zd)<1.5 then
+--  if pxyz=bxyz then -- (works fine too, better imo)
+        score += 10
+        bxyz = sq_rand({20,20,20})
+    end if
+    gRedraw(canvas)
+end procedure
+
+constant title = `Cube Collector Game`
+gdx canvas = gCanvas(redraw,`BGCLR=PARCHMENT`),
+    dialog = gDialog(canvas,title,`SIZE=800x600`)
+gSetHandler(canvas,`KEY`,key_handler)
+gMainLoop(dialog)
+

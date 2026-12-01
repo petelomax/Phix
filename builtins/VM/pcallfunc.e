@@ -13,7 +13,7 @@
     ?9/0    This file is wholly incompatible with RDS/OpenEuphoria.
 --*/
 
---!/**/without debug
+--/**/without debug
 --!/**/with debug
 
 --include builtins\VM\pHeap.e   -- :%pStoreFlt etc

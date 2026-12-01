@@ -164,10 +164,10 @@ function sq_unary(object a, integer fn, level = 1, bool recursive=true)
             case 'u': a = -a
             case 'C': a = cos(a)
             case 'D': a = arccos(a)
-            case 'I': a = int(a)
-            case 'A': a = atom(a)
-            case 'G': a = string(a)
-            case 'Q': a = sequence(a)
+--          case 'I': a = int(a)
+--          case 'A': a = atom(a)
+--          case 'G': a = string(a)
+--          case 'Q': a = sequence(a)
             case 'R': a = arcsin(a)
             case 'S': a = sin(a)
             case 'T': a = tan(a)
@@ -240,56 +240,10 @@ global function sq_log(object a) return sq_unary(a,'l') end function
 global function sq_log10(object a)  return sq_unary(a,'1') end function
 global function sq_log2(object a)  return sq_unary(a,'2') end function
 global function sq_sqrt(object a)  return sq_unary(a,'q') end function
-global function sq_int(object a)  return sq_unary(a,'I',false) end function
-global function sq_atom(object a)  return sq_unary(a,'A',false) end function
-global function sq_str(object a)  return sq_unary(a,'G',false) end function
-global function sq_seq(object a)  return sq_unary(a,'Q',false) end function
-
--- If sq_atom()/sq_seq() used recursion, you would just get a 
--- "tree of 1's"/"tree of 0's" of the exact same size/shape.
--- [ie sum(sq_atom(x)) would be === length(flatten(x)), and
---  sum(sq_seq(x)) would always be 0, for any and all x]
--- It may be that these routines deserve a "nest" parameter
--- (possibly defaulted to 1), ditto for sq_int/sq_str.
--- OTOH, there are NO known uses of the above routines, anywhere!
--- update: recursion removed for sq_int/sq_str, as per docs.
-
--- removed 31/3/21 (p2js):
---/*
---DEV not even sure these return anything different from upper/lower...
--- (ie: this might just be a sad hangover from trying to cope with the one in wildcard.e)
---include builtins\pcase.e as pcase
-include builtins\pcase.e
-
-global function sq_upper(object a)
---  if integer(a) then return pcase:upper(a) end if
-    if integer(a) then return upper(a) end if
-    if atom(a) then return a end if
---  if string(a) then return pcase:upper(a) end if
-    if string(a) then return upper(a) end if
-    for i=1 to length(a) do
-        a[i] = sq_upper(a[i])
-    end for
-    return a
---DEV tryme:
---  return pcase:upper(a)
-end function
-
-global function sq_lower(object a)
---  if integer(a) then return pcase:lower(a) end if
-    if integer(a) then return lower(a) end if
-    if atom(a) then return a end if
---  if string(a) then return pcase:lower(a) end if
-    if string(a) then return lower(a) end if
-    for i=1 to length(a) do
-        a[i] = sq_lower(a[i])
-    end for
-    return a
---DEV tryme:
---  return pcase:lower(a)
-end function
---*/
-
+--global function sq_int(object a)  return sq_unary(a,'I',false) end function
+--global function sq_atom(object a)  return sq_unary(a,'A',false) end function
+--global function sq_str(object a)  return sq_unary(a,'G',false) end function
+--global function sq_seq(object a)  return sq_unary(a,'Q',false) end function
 
 global function sq_round(object a, object inverted_precision=1)
 integer len, lp

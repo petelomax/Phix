@@ -472,6 +472,41 @@ global function m4_yRotate(sequence m, atom angleInRadians)
     return dst
 end function
 
+  /**
+   * Multiply by a z rotation matrix
+   * @param {Matrix4} m matrix to multiply
+   * @param {number} angleInRadians amount to rotate
+   * @return {new Matrix4}
+   */
+global function m4_zRotate(sequence m, atom angleInRadians)
+    // this is the optimized version of
+    // return multiply(m, zRotation(angleInRadians), dst);
+
+    atom c = cos(angleInRadians),
+         s = sin(angleInRadians),
+
+        {m11,m12,m13,m14,
+         m21,m22,m23,m24,
+         m31,m32,m33,m34,
+         m41,m42,m43,m44} = m,
+
+        d11 = c*m11 + s*m21,
+        d12 = c*m12 + s*m22,
+        d13 = c*m13 + s*m23,
+        d14 = c*m14 + s*m24,
+
+        d21 = c*m21 - s*m11,
+        d22 = c*m22 - s*m12,
+        d23 = c*m23 - s*m13,
+        d24 = c*m24 - s*m14
+
+    sequence dst = {d11,d12,d13,d14,
+                    d21,d22,d23,d24,
+                    m31,m32,m33,m34,
+                    m41,m42,m43,m44}
+    return dst
+end function
+
 --  function radToDeg(r) {
 --  return r * 180 / Math.PI;
 --  }

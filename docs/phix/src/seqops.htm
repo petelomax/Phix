@@ -84,7 +84,7 @@
          <table>
           <tr>
            <td><a href="relops.htm">sq_eq</a></td>
-           <td><a href="integer.htm">sq_int</a></td>
+           <td><span class="illegal">sq_int</span></td>
            <td><a href="arithops.htm">sq_add</a></td>
            <td><a href="logicops.htm">sq_and</a></td>
            <td><a href="and_bits.htm">sq_and_bits</a></td>
@@ -94,7 +94,7 @@
           </tr>
           <tr>
            <td><a href="relops.htm">sq_ne</a></td>
-           <td><a href="atom.htm">sq_atom</a></td>
+           <td><span class="illegal">sq_atom</span></td>
            <td><a href="arithops.htm">sq_sub</a></td>
            <td><a href="logicops.htm">sq_not</a></td>
            <td><a href="or_bits.htm">sq_or_bits</a></td>
@@ -104,7 +104,7 @@
           </tr>
           <tr>
            <td><a href="relops.htm">sq_lt</a></td>
-           <td><a href="string.htm">sq_str</a></td>
+           <td><span class="illegal">sq_str</apan></td>
            <td><a href="arithops.htm">sq_mul</a></td>
            <td><a href="logicops.htm">sq_or</a></td>
            <td><a href="xor_bits.htm">sq_xor_bits</a></td>
@@ -114,7 +114,7 @@
           </tr>
           <tr>
            <td><a href="relops.htm">sq_le</a></td>
-           <td><a href="sequence.htm">sq_seq</a></td>
+           <td><span class="illegal">sq_seq</span></td>
            <td><a href="arithops.htm">sq_div</a></td>
            <td><a href="logicops.htm">sq_xor</a></td>
            <td><a href="not_bits.htm">sq_not_bits</a></td>
@@ -124,19 +124,19 @@
           </tr>
           <tr>
            <td><a href="relops.htm">sq_gt</a></td>
-           <td>           </td>
+           <td>                               </td>
            <td><a href="floor.htm">sq_floor</a></td>
-           <td>           </td>
+           <td>                               </td>
            <td><a href="abs.htm">sq_odd</a></td>
            <td><a href="sin.htm">sq_arcsin</a></td>
            <td><a href="log.htm">sq_power</a></td>
            <td><a href="floor.htm">sq_ceil</a></td>
           </tr>
           <tr>
-           <td class="techbtn"><a href="relops.htm">sq_ge</a><img id="Timg" /></td>
+           <td><a href="relops.htm">sq_ge</a></td>
            <td><a href="compare.htm">sq_cmp</a></td>
            <td><a href="floor.htm">sq_floor_div</a></td>
-           <td>           </td>
+           <td>                                   </td>
            <td><a href="abs.htm">sq_even</a></td>
            <td><a href="sin.htm">sq_arctan</a></td>
            <td><a href="log.htm">sq_sqrt</a></td>
@@ -144,67 +144,71 @@
           </tr>
          </table>
         </tr>
-        <tr>
-        <table>
-        <tr id="Technicalia" class="hiddenRow">
-         <td>
-<!--          <a href="glossary.htm#technicalia">-->
-           <b>Compatibility Notes</b>
-<!--          </a>-->
-         </td>
-         <td>
-            Euphoria allows implicit sequence ops whereas Phix requires explicit (functional style) sequence ops.
-          <br>
-            The simple choice is between infix sequence ops and infix comparison operators; try to have both and the syntax 
-            collapses and/or becomes ambiguous, for example, assuming you need a boolean result, does the inner comparison 
-            in a condition such as (tag="lx")=(flags="rw") reduce to equal(false,false)[T] or equal({1,0},{0,1})[F]?
-          <br>
-          <br>
-            It depends on how you treat the outer two "=": as sequence operators, or as equality operators.
-          <br>
-          <br>
-            Both interpretations could be perfectly reasonable, which would result in an ambiguous and 
-            therefore fundamentally broken programming language.
-          <br>
-          <br>
-            In Euphoria you <i>can</i> write {1,2,3}+5, which tends to generate a compile time warning or runtime error
-            in Phix, however you <i>cannot</i> write conditions such as name="Pete" and name1&lt;name2 but must instead use 
-            equal(name,"Pete") and compare(name1,name2)&lt;0, whereas <b><i>all four forms are perfectly valid in Phix</i></b>.
-          <br>
-          <br>
-            Analysis of existing source code revealed that comparison was far more common than infix sequence maths, 
-            the latter averaging at just once per ten thousand lines of code(!!!).
-            Apart from upper/lower, which were horribly slow (on Euphoria) anyway, I found no other uses of infix 
-            sequence relational ops, anywhere - including 2,000+ archive entries.
-          <br>
-          <br>
-            Hence the design decision was made that Phix would allow infix comparison ops but require (the explicit) 
-            sq_add({1,2,3},5) instead of (the implicit) {1,2,3}+5 <small>(but map with warning when possible)</small>.
-          <br>
-            I fully accept that some_long_variable_name = sq_add(some_long_variable_name,1) is less elegant than 
-            some_long_variable_name += 1, but <i>am</i> just going to say 
-            "yes, but you don't need equal() and compare() <i>absolutely ****** everywhere!</i>"
-            <br>
-            <br>
-            The Phix compiler does a pretty reasonable job of identifying implicit infix operators that ought to be
-            explicit (function style) and issues "warning: sequence op (sq_xxx) assumed" messages. Particularly when
-            working with legacy Euphoria code, as you modify it to get rid of such warnings you should take the 
-            opportunity to look nearby for any that the compiler might have missed.
-            <br>
-            <br>
-            <a href="p2js.htm"><span class="pwap2js"><b>pwa/p2js</b></span></a>: JavaScript is similar to Phix in 
-            respect of atom-only operators, for instance the JavaScript expression <code>[1,2,3]-[4,5,6]</code>
-            yields NaN. Under `<a href="with.htm#js">with js</a>`, desktop/Phix issues fatal errors rather than 
-            substituting the appropriate sq_xxx() function and that way forces the code to be manually corrected, 
-            whereas p2js.exw itself just emits gibberish JavaScript for any code that has not been so corrected, 
-            but of course perfectly working code for any that has. 
-            The automatically transpiled file pwa\builtins\psqop.js is automatically linked in only when needed.
-         </td>
-        </tr>
-       </table>
        </tr>
        </table>
        <div style="clear:both;height:1px;"> </div>
+        <a name=deprecated></a>
+
+        <h3>Deprecated</h3>
+        <span class="illegal">sq_atom</span>(s) - use <a href>apply</a>(s,<a href>atom</a>) instead or ryo (roll your own)<br>
+        <span class="illegal">sq_int</span>(s) - use <a href>apply</a>(s,<a href>integer</a>) instead or ryo<br>
+        <span class="illegal">sq_seq</span>(s) - use <a href>apply</a>(s,<a href>sequence</a>) instead or ryo<br>
+        <span class="illegal">sq_str</span>(s) - use <a href>apply</a>(s,<a href>string</a>) instead or ryo<br>
+        <br>
+
+        <h3>Compatibility Notes</h3>
+        Euphoria allows implicit relational/logical sequence ops whereas Phix requires explicit (functional style) sequence ops.
+        <br>
+        The simple choice is between such infix sequence ops and infix comparison operators; try to have both and the syntax 
+        collapses and/or becomes ambiguous, for example, assuming you need a boolean result, does the inner comparison 
+        in a condition such as (tag="lx")=(flags="rw") reduce to equal(false,false)[T] or equal({1,0},{0,1})[F]?
+        <br>
+        <br>
+        It depends on how you treat the outer two "=": as sequence operators, or as equality operators.
+        <br>
+        <br>
+        Both interpretations could be perfectly reasonable, which would result in an ambiguous and 
+        therefore fundamentally broken programming language.
+        <br>
+        <br>
+        In Euphoria you <i>can</i> write {1,2,3}=2, which tends to generate a compile time warning or runtime error
+        in Phix, however you <i>cannot</i> write conditions such as name="Pete" and name1&lt;name2 but must instead use 
+        equal(name,"Pete") and compare(name1,name2)&lt;0, whereas <b><i>all four forms are perfectly valid in Phix</i></b>.
+        <br>
+        <br>
+        Analysis of existing source code revealed that comparison was far more common than infix sequence maths, 
+        the latter averaging at just once per ten thousand lines of code(!!!).
+        Apart from upper/lower, which were horribly slow (on Euphoria) anyway, I found no other uses of infix 
+        sequence relational ops, anywhere - including 2,000+ archive entries.
+        <br>
+        <br>
+        Hence the design decision was made that Phix would allow infix comparison ops but require (the explicit) 
+        sq_eq({1,2,3},2) instead of (the implicit) {1,2,3}=2. <!--small>(but map with warning when possible)</small-->.
+        [DEV, wip] Versions of Phix prior to 1.0.7 did not support any kind of implicit sequence ops, but I belatedly
+        realised there is no conflict for arithmetic operations like there is for relational. There probably isn&apos;t
+        much conflict for logical ops either, but far less incentive so they&apos;ve not gone in.
+        <br>
+<!--
+//      I fully accept that some_long_variable_name = sq_add(some_long_variable_name,1) is less elegant than 
+//      some_long_variable_name += 1, but <i>am</i> just going to say 
+//      "yes, but you don't need equal() and compare() <i>absolutely ****** everywhere!</i>"
+//      <br>
+//      <br>
+-->
+        The Phix compiler does a pretty reasonable job of identifying implicit infix operators that ought to be
+        explicit (function style) and issues "warning: sequence op (sq_xxx) assumed" messages. Particularly when
+        working with legacy Euphoria code, as you modify it to get rid of such warnings you should take the 
+        opportunity to look nearby for any that the compiler might have missed.
+        <br>
+        <br>
+        <a href="p2js.htm"><span class="pwap2js"><b>pwa/p2js</b></span></a>: JavaScript is similar to Phix in 
+        respect of atom-only operators, for instance the JavaScript expression <code>[1,2,3]-[4,5,6]</code>
+        yields NaN. Under `<a href="with.htm#js">with js</a>`, desktop/Phix issues fatal errors rather than 
+        substituting the appropriate sq_xxx() function and that way forces the code to be manually corrected, 
+        whereas p2js.exw itself just emits gibberish JavaScript for any code that has not been so corrected, 
+        but of course perfectly working code for any that has. 
+        The automatically transpiled file pwa\builtins\psqop.js is automatically linked in only when needed.
+       <br>
        <br>
       </div>
      </stripped>

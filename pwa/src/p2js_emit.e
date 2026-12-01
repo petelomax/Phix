@@ -113,6 +113,7 @@ end function
 
 procedure flush_oneline()
     if length(oneline) then
+--if oneline = "p({},2);" then ?9/0 end if
 --?sequence res = }, start = }
 --?oneline
         if oneline[$]!=nl then
@@ -732,6 +733,7 @@ end if
             end if
         else
             string fname = emit_expr(expr[1],0)
+-- if fname="p" then  trace(1) end if
             if not is_phix() 
             and length(expr)=2 -- (1 arg really)
             and find(fname,{"min","max"}) then
@@ -836,6 +838,7 @@ end if
 --  if filter_comments then
 --      res = substitute_all(res,{"/*","*/"},{"/!*","*!/"})
 --  end if
+--if res="p" then trace(1) end if
     return res
 end function
 
@@ -846,7 +849,9 @@ function anon()
 end function
 
 --DEV this deserves a complete rewrite/rethink, unit testing, and (probably) a decent write-up in parse_tree.htm
-procedure do_args(sequence args)
+--procedure do_args(sequence args)
+integer def_idx
+procedure do_args(sequence args, integer arg_rtn)
     if length(args)!=2 then ?9/0 end if
     if args[1]!="vardef" then ?9/0 end if               
     args = args[2]
@@ -943,9 +948,22 @@ procedure do_args(sequence args)
         typeid = ""
         adx += 1
         if args[adx]!={} then
-            if minarg=0 then minarg = adx end if
-            oneline &= "=" & emit_expr(args[adx],0)
+--          if minarg=0 then minarg = adx end if
+            if minarg=0 then minarg = def_idx end if
+--if minarg<0 then ?9/0 end if
+            string def = emit_expr(args[adx],0)
+--trace(1)
+--setd()...
+--          setd({arg_rtn,def_idx},def,arg_defs)
+--if arg_rtn=81720 then
+--  ?{"set_final_arg_default",arg_rtn,def_idx,def}
+--?9/0
+--end if
+            set_final_arg_default(arg_rtn,def_idx,def)
+            oneline &= "=" & def
+--?oneline
         end if
+        def_idx += 1
         adx += 1
         if adx>length(args) then exit end if
         cs = ", "
@@ -1133,10 +1151,15 @@ function mass_lhs(sequence expr, bool add_let = true)
                     ei2[j] = get_name(ei2[j])
                 elsif ei2[j][TOKTYPE]='[' then
                     if length(ei2[j][2])!=2 then ?9/0 end if
+--                  string n1 = get_name(ei2[j][2][1]),
+--                         n2 = get_name(ei2[j][2][2])
+                    string n1 = emit_expr(ei2[j][2][1],0),
+                           n2 = emit_expr(ei2[j][2][2],0)
                     if ei2[j][2][1][TOKTYPE]!=LETTER then ?9/0 end if
                     if ei2[j][2][2][TOKTYPE]!=LETTER then ?9/0 end if
 --                  ei2[j] = "[," & get_name(ei2[j][2][1]) & "["
-                    ei2[j] = get_name(ei2[j][2][1]) & "[" & get_name(ei2[j][2][2]) & "]"
+--                  ei2[j] = get_name(ei2[j][2][1]) & "[" & get_name(ei2[j][2][2]) & "]"
+                    ei2[j] = n1 & "[" & n2 & "]"
                 else
                     ?9/0
                 end if -- placeholder
@@ -1577,6 +1600,7 @@ end if
                 if name[1]!=LETTER then ?9/0 end if
                 prevline = tokline
                 name = emit_expr(name,0)
+--if name="round" then trace(1) end if
 --?name
 --if name="tg_tree_key_handler" then trace(1) end if
 
@@ -1620,11 +1644,22 @@ end if
                 anonn = 0
 --?args
 --trace(1)
+                integer arg_rtn = node[2][1][TOKTTIDX]
+                def_idx = 1
                 for j=1 to length(args) do
                     if j>1 then oneline &= ", " end if
-                    do_args(args[j])
+--                  do_args(args[j])
+--if arg_rtn=81720 then ?{"def_idx",def_idx,"j",args[j]} end if
+--                  do_args(args[j],arg_rtn,def_idx)
+                    do_args(args[j],arg_rtn)
+--if nodetype!=T_type then
+--                  def_idx += (length(args[j][2])-1)/2
+--                  def_idx += floor(length(args[j])/2)
+--if arg_rtn=81720 then ?{"def_idx:=",def_idx} end if
+--end if
                 end for
                 oneline &= ")"
+--?oneline
 ---DEV (sip) save now in case of nested functions...
                 string thissig = sig
 --DEV forward function expr(integer p, skip=0)
@@ -1653,9 +1688,11 @@ else
                 and   (ext = HTML or
                        ext = JSS) then
 --                  if minarg then sig &= sprintf(",%d",minarg-2) end if
-                    if minarg then thissig &= sprintf(",%d",minarg-2) end if
+--                  if minarg then thissig &= sprintf(",%d",minarg-2) end if
+                    if minarg then thissig &= sprintf(",%d",minarg-1) end if
 --                  oneline &= sprintf(` %s.sig="%s";`,{name,sig})
                     oneline &= sprintf(` %s.$sig="%s";`,{name,thissig})
+if name="round" then ?oneline end if
 --?">>>"&oneline
                 end if
                 if not is_phix() and bBuiltinAliases then

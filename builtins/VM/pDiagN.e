@@ -882,6 +882,7 @@ procedure throw(object e, object user_data={})
         die()
     end if
 
+e = deep_copy(e)
     while length(e)<E_PATH do e &= -1 end while
 
     sequence symtab
@@ -4610,8 +4611,15 @@ end procedure -- (for Edita/CtrlQ)
                 mov al,92           -- e92vhnbaav(esi)
                 jmp :setal
           @@:
+            cmp edx,:!opAtome92
+            je :e91vhnbaavecx
+            cmp edx,:!opStre92
+            je :e91vhnbaavecx
+            cmp edx,:!opSqe92
+            je :e91vhnbaavecx
             cmp edx,:!opXore92a
             jne @f
+          ::e91vhnbaavecx
               [32]
                 mov eax,[esp+4]
                 lea edi,[or_era]

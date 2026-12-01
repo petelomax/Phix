@@ -1254,7 +1254,8 @@ end if
 --?tdx
 --?tokens[tdx]
 --end if
-            set_arg_default(args[$])
+-- now done in p2js_emit...
+--          set_arg_default(args[$])
             if tokens[tdx][TOKTYPE]!=',' then exit end if
             tdx += 1
 --          while find(tokens[tdx][TOKTYPE],{COMMENT,BLK_CMT}) do

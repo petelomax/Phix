@@ -118,7 +118,8 @@ bool initial = true,
      termination = false, // true = match line tails of other rc entries 
      diagnostics = false  // true = show side(level) in each rectangle
 
-procedure draw_harris(gdx canvas, integer x,y,w,h, side=1, depth=max_depth)
+--procedure draw_harris(gdx canvas, integer x,y,w,h, side=1, depth=max_depth)
+procedure draw_harris(gdx canvas, atom x,y,w,h, integer side=1, depth=max_depth)
     -- x,y is the pre-rotated top left corner, with side 1..4:
     --  1: horizontal, upright, so x,y top left and square is lower right
     --  2: on left edge, so x,y btm left and the square is at the top right
@@ -137,16 +138,21 @@ procedure draw_harris(gdx canvas, integer x,y,w,h, side=1, depth=max_depth)
     -- note that w,h are pre-rotated... max(w,h)/min(w,h) ~= HARRIS_RATIO.
     --
     -- first off calculate [sub]square side and left/mid/right top/mid/low:
-    integer ss = round(min(h,w)*HHR),
-            sss = ss-round(ss*IHR),
-            ss2 = floor(ss/2),
-            sss2 = floor(sss/2),
+--  integer ss = round(min(h,w)*HHR),
+    atom ss = min(h,w)*HHR,
+--          sss = ss-round(ss*IHR),
+            sss = ss-ss*IHR,
+--          ss2 = floor(ss/2),
+            ss2 = ss/2,
+--          sss2 = floor(sss/2),
+            sss2 = sss/2,
             {lx,mx,rx} = {{x,x+w-ss,x+w-1},
                           {x-w,x-w+ss,x}}[floor((side+1)/2)],
             {ty,my,ly} = {{y,y+h-ss,y+h},
                           {y-h,y-h+ss,y}}[odd(floor(side/2))+1]
     if diagnostics then
-        integer {w2,h2} = sq_floor_div({w,h},2),
+--      integer {w2,h2} = sq_floor_div({w,h},2),
+        atom {w2,h2} = {w/2,h/2},
                 {sx,sy} = {{x+w2,y+h2},
                            {x+w2,y-h2},
                            {x-w2,y-h2},
@@ -157,7 +163,8 @@ procedure draw_harris(gdx canvas, integer x,y,w,h, side=1, depth=max_depth)
         -- x1,y1 is the middle T point
         -- x2,y2 is where the botton of the T hits the edge
         -- x3,y3 is the opposite square corner to x1,y1
-        integer {x1,y1,x2,y2,x3,y3} = {{mx,my,rx,my,rx,ly},
+--      integer {x1,y1,x2,y2,x3,y3} = {{mx,my,rx,my,rx,ly},
+        atom {x1,y1,x2,y2,x3,y3} = {{mx,my,rx,my,rx,ly},
                                        {mx,my-1,mx,ty-1,rx,ty-1},
                                        {lx,my,mx,my,mx,ty},
                                        {mx,my,mx,ly-1,lx,ly-1}}[side]
@@ -171,24 +178,28 @@ procedure draw_harris(gdx canvas, integer x,y,w,h, side=1, depth=max_depth)
             gDrawLine(canvas, x1,y1, x2,y2) -- divider (top of T)
         end if
     end if
-    integer {cx,cy,a1,a2} = {{mx-ss2,my+ss2,315,45},
+--  integer {cx,cy,a1,a2} = {{mx-ss2,my+ss2,315,45},
+    atom {cx,cy,a1,a2} = {{mx-ss2,my+ss2,315,45},
                              {mx+ss2,my+ss2,225,315},
                              {mx+ss2,my-ss2,135,225},
                              {mx-ss2,my-ss2,45,135}}[side]
     atom r = sqrt(2)*ss
     if initial or depth<max_depth then
         if show_lines=1 then
-            integer {ex,ey} = {{mx,my+ss},
+--          integer {ex,ey} = {{mx,my+ss},
+            atom {ex,ey} = {{mx,my+ss},
                                {mx+ss,my},
                                {mx,my-ss},
                                {mx-ss,my}}[side]
             gDrawLine(canvas, mx,my, ex,ey)
         end if
-        gDrawArc(canvas,cx,cy,r,r,a1,a2,width:=depth+1)
+--      gDrawArc(canvas,cx,cy,r,r,a1,a2,width:=depth+1)
+        gDrawArc(canvas,cx,cy,r,r,a1,a2)
     end if
     if depth>1 or not termination then
         if show_lines=1 then
-            integer {ex,ey} = {{mx+sss,my},
+--          integer {ex,ey} = {{mx+sss,my},
+            atom {ex,ey} = {{mx+sss,my},
                                {mx,my-sss},
                                {mx-sss,my},
                                {mx,my+sss}}[side]
@@ -199,7 +210,8 @@ procedure draw_harris(gdx canvas, integer x,y,w,h, side=1, depth=max_depth)
                          {mx-sss2,my+sss2,225,315},
                          {mx+sss2,my+sss2,135,225}}[side]
         r = sqrt(2)*sss
-        gDrawArc(canvas,cx,cy,r,r,a1,a2,width:=depth)
+--      gDrawArc(canvas,cx,cy,r,r,a1,a2,width:=depth)
+        gDrawArc(canvas,cx,cy,r,r,a1,a2)
     end if
     if depth>1 then
         switch side
@@ -235,17 +247,25 @@ procedure redraw(gdx canvas, integer w,h)
     gSetAttribute(dlg,"TITLE","%s (max_depth %d)",{title,max_depth})
 end procedure
 
+gdx mbx = NULL
+
 function show_help(gdx dlg)
---DEV heading squished
---  gMsgBox(dlg,title&" Help",help_text)
---DEV OK btn squished (as it is above)
-    gMsgBox(dlg,"Help",help_text)
+    if mbx=NULL then
+        gdx lbl = gLabel(help_text),
+            bok = gButton(`OK`,gQuit),
+            hbx = gHbox({bok},`SPACE=LEFT`),
+            vbx = gVbox({lbl,hbx},`MARGIN=10,GAP=10`)
+        -- (aside: dlg may actually be a btn)
+        mbx = gDialog(vbx,gGetDialog(dlg),title)
+        gSetAttribute(mbx,`DEFAULTENTER`,TG_CLOSE)
+    end if
+    gShow(mbx)
     return TG_IGNORE -- (don't open browser help!)
 end function
 
 function key_handler(gdx dlg, integer c)
 --?? (testme w/o)
-    if c=VK_F5 then return TG_DEFAULT end if -- (let browser reload work)
+--  if c=VK_F5 then return TG_DEFAULT end if -- (let browser reload work)
     if c=VK_F1 then return show_help(dlg) end if
     switch upper(c)
         case 'L': show_lines = rmdr(show_lines+1,4)

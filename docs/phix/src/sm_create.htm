@@ -25,9 +25,12 @@
             Allocates a contiguous block of shared memory, nbytes in length, that will be uniquely identified by name.
             <br>
             <br>
-            Returns: the address of the newly created block of memory.<br>
+<!--            Returns: the address of the newly created block of memory.<br>
             If a block of memory that is identified by name already exists, or the memory cannot be allocated, 
-            then sm_create() returns one of the <a href="ipc.htm#smerr">predefined error values</a>.
+            then sm_create() returns one of the <a href="ipc.htm#smerr">predefined error values</a>.-->
+            Returns: the address of the newly created block of memory, or one of the 
+            <a href="ipc.htm#smerr">predefined error values</a>.
+            <br>
          </td>
         </tr>
         <tr>
@@ -43,11 +46,28 @@
           <b>Comments:</b>
          </td>
          <td>
-            Before attempting to create a new block of memory, sm_open() can be called to find out if the name already exists.
+            Before attempting to create a new block of memory and ideally under an exclusive file lock or similar, 
+            <a href>sm_open</a>() <b>must</b> be called to determine whether the name already exists.
             <br>
             <br>
-            Each application must call sm_close() to close its handle to the shared memory.<br>
+            Each application must call <a href>sm_close</a>() to close its handle to the shared memory.<br>
             A block of shared memory will continue to exist until all handles to it have been closed.
+            <br><a name=sm_alloc_lpsz></a>
+         </td>
+        </tr>
+        <tr>
+         <td>
+          <b>Additional:</b>
+         </td>
+         <td>
+            <a href>atom</a> pSharedMem = <b>sm_alloc_lpsz</b>(<a href>string</a> name, s)
+            <br>
+            <br>
+            As sm_create() but with and using the length[+1] of the specified [binary] contents, which 
+            automatically get a (single byte) null terminator added on, unless it already ends that way.
+            Note that, fairly obviously, s can be a plain ansi or utf8 string, or carefully constructed
+            or <a href>peek</a>()&apos;d binary data, including utf16 and utf32 in byte-wise form, but 
+            not a <a href="glossary.htm#dwordseq">dword-sequence</a> version of either of the latter two.
          </td>
         </tr>
         <tr>
@@ -58,36 +78,78 @@
 <!--eucode>
 include builtins\ipc.e
 include builtins\serialize.e
-sequence s = {"Pete",{-1,0,1},PI,-PI},
-         enc_s = serialize(s)
-integer len = length(enc_s)
-atom pMem = sm_create("test",len+4)
-poke4(pMem,len)
-poke(pMem+4,enc_s)
+string enc_s = serialize({"Pete",{-1,0,1},PI,-PI})
+     sm_name = "test",
+    lockfile = command_line()[2] -- (anything guaranteed to exist)
+integer fn = open(lockfile,"r")
+       len = length(enc_s), tries = 0
+assert(fn!=-1)
+while not lock_file(fn,LOCK_EXCLUSIVE,{}) do
+    tries += 1
+    if and_bits(tries,#07)=0 then -- (once every 2s)
+        printf(1,lockfile&" locked...\n")
+    end if
+    sleep(0.25)
+end while
+atom pMem = sm_open(sm_name)
+bool bExists = pMem!=SM_OPEN_FAIL
+if not bExists then
+    pMem = sm_create(sm_name,len+4)
+end if
+unlock_file(fn,{})
+close(fn)
 
---atom pMem = sm_open("test") -- (if a separate process)
-?deserialize(peek({pMem+4,peek4s(pMem)}))
--- shows {"Pete",{-1,0,1},3.141592654,-3.141592654}
-sm_close(pMem)
+-- aside: read/write could be the other way round:
+if bExists then
+    ?deserialize(peek({pMem+4,peek4s(pMem)}))
+    -- shows {"Pete",{-1,0,1},3.141592654,-3.141592654}
+    sm_close(pMem)
+else
+    poke4(pMem,len)
+    poke(pMem+4,enc_s)
+--  ...
+--  sm_close(pMem) -- (typically kept by creator until shutdown)
+end if
 </eucode-->
 <pre>
-<font color="#000000"></font><font color="#008080">include</font><font color="#000000"> builtins\ipc.e
-</font><font color="#008080">include</font><font color="#000000"> builtins\serialize.e
-</font><font color="#004080">sequence</font><font color="#000000"> s</font><font color="#0000FF"> = {</font><font color="#008000">"Pete"</font><font color="#0000FF">,</font><font color="#800000">{</font><font color="#0000FF">-</font><font color="#000000">1</font><font color="#0000FF">,</font><font color="#000000">0</font><font color="#0000FF">,</font><font color="#000000">1</font><font color="#800000">}</font><font color="#0000FF">,</font><font color="#004600">PI</font><font color="#0000FF">,-</font><font color="#004600">PI</font><font color="#0000FF">},
-</font><font color="#000000">         enc_s</font><font color="#0000FF"> =</font><font color="#5E005E"> serialize</font><font color="#0000FF">(</font><font color="#000000">s</font><font color="#0000FF">)
-</font><font color="#004080">integer</font><font color="#000000"> len</font><font color="#0000FF"> =</font><font color="#7060A8"> length</font><font color="#0000FF">(</font><font color="#000000">enc_s</font><font color="#0000FF">)
-</font><font color="#004080">atom</font><font color="#000000"> pMem</font><font color="#0000FF"> =</font><font color="#5E005E"> sm_create</font><font color="#0000FF">(</font><font color="#008000">"test"</font><font color="#0000FF">,</font><font color="#000000">len</font><font color="#0000FF">+</font><font color="#000000">4</font><font color="#0000FF">)
-</font><font color="#7060A8">poke4</font><font color="#0000FF">(</font><font color="#000000">pMem</font><font color="#0000FF">,</font><font color="#000000">len</font><font color="#0000FF">)
-</font><font color="#7060A8">poke</font><font color="#0000FF">(</font><font color="#000000">pMem</font><font color="#0000FF">+</font><font color="#000000">4</font><font color="#0000FF">,</font><font color="#000000">enc_s</font><font color="#0000FF">)
-
-</font><font color="#000080"><i>--atom pMem = sm_open("test") -- (if a separate process)
-</i></font><font color="#0000FF">?</font><font color="#5E005E">deserialize</font><font color="#0000FF">(</font><font color="#7060A8">peek</font><font color="#800000">(</font><font color="#800080">{</font><font color="#000000">pMem</font><font color="#0000FF">+</font><font color="#000000">4</font><font color="#0000FF">,</font><font color="#7060A8">peek4s</font><font color="#008080">(</font><font color="#000000">pMem</font><font color="#008080">)</font><font color="#800080">}</font><font color="#800000">)</font><font color="#0000FF">)
-</font><font color="#000080"><i>-- shows {"Pete",{-1,0,1},3.141592654,-3.141592654}
-</i></font><font color="#5E005E">sm_close</font><font color="#0000FF">(</font><font color="#000000">pMem</font><font color="#0000FF">)</font>
+<font color="#008080">include</font><font color="#000000"> builtins\ipc.e</font>
+<font color="#008080">include</font><font color="#000000"> builtins\serialize.e</font>
+<font color="#004080">string</font><font color="#000000"> enc_s</font><font color="#0000FF"> =</font><font color="#7060A8"> serialize</font><font color="#0000FF">(</font><font color="#800000">{</font><font color="#008000">"Pete"</font><font color="#0000FF">,</font><font color="#008080">{</font><font color="#0000FF">-</font><font color="#000000">1</font><font color="#0000FF">,</font><font color="#000000">0</font><font color="#0000FF">,</font><font color="#000000">1</font><font color="#008080">}</font><font color="#0000FF">,</font><font color="#004600">PI</font><font color="#0000FF">,-</font><font color="#004600">PI</font><font color="#800000">}</font><font color="#0000FF">)</font>
+<font color="#000000">     sm_name</font><font color="#0000FF"> =</font><font color="#008000"> "test"</font><font color="#0000FF">,</font>
+<font color="#000000">    lockfile</font><font color="#0000FF"> =</font><font color="#7060A8"> command_line</font><font color="#0000FF">()[</font><font color="#000000">2</font><font color="#0000FF">]</font><font color="#000080"><i> -- (anything guaranteed to exist)</i></font>
+<font color="#004080">integer</font><font color="#000000"> fn</font><font color="#0000FF"> =</font><font color="#7060A8"> open</font><font color="#0000FF">(</font><font color="#000000">lockfile</font><font color="#0000FF">,</font><font color="#008000">"r"</font><font color="#0000FF">)</font>
+<font color="#000000">       len</font><font color="#0000FF"> =</font><font color="#7060A8"> length</font><font color="#0000FF">(</font><font color="#000000">enc_s</font><font color="#0000FF">),</font><font color="#000000"> tries</font><font color="#0000FF"> =</font><font color="#000000"> 0</font>
+<font color="#7060A8">assert</font><font color="#0000FF">(</font><font color="#000000">fn</font><font color="#0000FF">!=-</font><font color="#000000">1</font><font color="#0000FF">)</font>
+<font color="#008080">while not</font><font color="#7060A8"> lock_file</font><font color="#0000FF">(</font><font color="#000000">fn</font><font color="#0000FF">,</font><font color="#004600">LOCK_EXCLUSIVE</font><font color="#0000FF">,</font><font color="#800000">{}</font><font color="#0000FF">)</font><font color="#008080"> do</font>
+<font color="#000000">    tries</font><font color="#0000FF"> +=</font><font color="#000000"> 1</font>
+<font color="#008080">    if</font><font color="#7060A8"> and_bits</font><font color="#0000FF">(</font><font color="#000000">tries</font><font color="#0000FF">,</font><font color="#000000">#07</font><font color="#0000FF">)=</font><font color="#000000">0</font><font color="#008080"> then</font><font color="#000080"><i> -- (once every 2s)</i></font>
+<font color="#7060A8">        printf</font><font color="#0000FF">(</font><font color="#000000">1</font><font color="#0000FF">,</font><font color="#000000">lockfile</font><font color="#0000FF">&amp;</font><font color="#008000">" locked...\n"</font><font color="#0000FF">)</font>
+<font color="#008080">    end if</font>
+<font color="#7060A8">    sleep</font><font color="#0000FF">(</font><font color="#000000">0.25</font><font color="#0000FF">)</font>
+<font color="#008080">end while</font>
+<font color="#004080">atom</font><font color="#000000"> pMem</font><font color="#0000FF"> =</font><font color="#7060A8"> sm_open</font><font color="#0000FF">(</font><font color="#000000">sm_name</font><font color="#0000FF">)</font>
+<font color="#004080">bool</font><font color="#000000"> bExists</font><font color="#0000FF"> =</font><font color="#000000"> pMem</font><font color="#0000FF">!=</font><font color="#000000">SM_OPEN_FAIL</font>
+<font color="#008080">if not</font><font color="#000000"> bExists</font><font color="#008080"> then</font>
+<font color="#000000">    pMem</font><font color="#0000FF"> =</font><font color="#7060A8"> sm_create</font><font color="#0000FF">(</font><font color="#000000">sm_name</font><font color="#0000FF">,</font><font color="#000000">len</font><font color="#0000FF">+</font><font color="#000000">4</font><font color="#0000FF">)</font>
+<font color="#008080">end if</font>
+<font color="#7060A8">unlock_file</font><font color="#0000FF">(</font><font color="#000000">fn</font><font color="#0000FF">,</font><font color="#800000">{}</font><font color="#0000FF">)</font>
+<font color="#7060A8">close</font><font color="#0000FF">(</font><font color="#000000">fn</font><font color="#0000FF">)
+</font>
+<font color="#000080"><i>-- aside: read/write could be the other way round:</i></font>
+<font color="#008080">if</font><font color="#000000"> bExists</font><font color="#008080"> then</font>
+<font color="#0000FF">    ?</font><font color="#7060A8">deserialize</font><font color="#0000FF">(</font><font color="#7060A8">peek</font><font color="#800000">(</font><font color="#008080">{</font><font color="#000000">pMem</font><font color="#0000FF">+</font><font color="#000000">4</font><font color="#0000FF">,</font><font color="#7060A8">peek4s</font><font color="#00FF00">(</font><font color="#000000">pMem</font><font color="#00FF00">)</font><font color="#008080">}</font><font color="#800000">)</font><font color="#0000FF">)</font>
+<font color="#000080"><i>    -- shows {"Pete",{-1,0,1},3.141592654,-3.141592654}</i></font>
+<font color="#7060A8">    sm_close</font><font color="#0000FF">(</font><font color="#000000">pMem</font><font color="#0000FF">)</font>
+<font color="#008080">else</font>
+<font color="#7060A8">    poke4</font><font color="#0000FF">(</font><font color="#000000">pMem</font><font color="#0000FF">,</font><font color="#000000">len</font><font color="#0000FF">)</font>
+<font color="#7060A8">    poke</font><font color="#0000FF">(</font><font color="#000000">pMem</font><font color="#0000FF">+</font><font color="#000000">4</font><font color="#0000FF">,</font><font color="#000000">enc_s</font><font color="#0000FF">)</font>
+<font color="#000080"><i>--  ...
+--  sm_close(pMem) -- (typically kept by creator until shutdown)</i></font>
+<font color="#008080">end if</font>
 </pre>
             <br>
             Obviously, in a client/server scenario, the sm_close() corresponding to an sm_create() in the server should not occur before 
-            the sm_open() in the client, but otherwise, if there are two, it does not matter which sm_close() happens first.
+            the sm_open() in the client, but otherwise when there are two or more it does not matter which sm_close() happens first.
          </td>
         </tr>
         <tr>

@@ -3373,6 +3373,9 @@ procedure PushSubOp(integer opcode, integer optype, integer noofsubscripts)
     opstack[opsidx] = noofsubscripts
 --added 1/4/2012:
     opstype[opsidx] = -1
+-- 1/12/26!!
+    opsline[opsidx] = tokline
+    opstcol[opsidx] = tokcol
     opsidx += 1
     opstack[opsidx] = opcode
     opstype[opsidx] = -1

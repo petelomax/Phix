@@ -3,10 +3,206 @@
 -- =======================
 --
 --  Translation of http://rosettacode.org/wiki/OpenGL#JavaScript
---  Converted to pGUI by Pete Lomax
+--  Converted to theGUI by Pete Lomax
 --
 --{{trans|JavaScript}}
 --This can be run online <here>, and also works on desktop/Phix
+--/!*
+with javascript_semantics
+requires(`1.0.6`)
+--requires(64,true)
+include theGUI.e
+--include ..\pGUI\opengl.e
+--include opengl.e
+
+gdx dlg
+gdx canvas
+
+--/*
+It is now failing with cannot link glCreateProgram, which is a bit odd since the working version
+manages that and afaict I am calling not just similar but the exact same source code file. I have
+checked and there is no such function in opengl32.dll, so I'm wondering where the working code is
+getting that from. Also, I'm not calling IupGLMakeCurrent(), which is a wrapper to wglMakeCurrent, 
+at least for WinAPI, and I'm not sure what the params to that need to be. Could that explain why 
+it cannot find glCreateProgram?
+
+I haven't run this for several years, but I'm certain it used to work:
+constant fragment_shader = """
+precision highp float;
+varying vec4 v_color;
+void main(void) {
+    // "Varying" variables are implicitly interpolated across triangles.
+    gl_FragColor = v_color;
+}"""
+integer shader = glCreateShader(GL_FRAGMENT_SHADER)
+glShaderSource(shader, fragment_shader)
+glCompileShader(shader)
+It now failes with:
+ERROR: 0:2: '' :  syntax error, unexpected IDENTIFIER
+ERROR: 1 compilation errors.  No code generated.
+-==> needs #version 100
+--*/
+
+constant fragment_shader = """
+#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec4 v_color;
+void main(void) {
+    // "Varying" variables are implicitly interpolated across triangles.
+    gl_FragColor = v_color;
+}""",
+         vertex_shader = """
+#version 100
+attribute vec3 a_position;
+attribute vec4 a_color;
+varying vec4 v_color;
+void main(void) {
+    gl_Position = vec4(a_position, 1.0);
+    v_color = a_color;
+}"""
+
+--function get_shader(string src, integer stype)
+function get_shader(string shader_source, integer stype)
+--?{"get_sharder",shorten(src)}
+    if not begins("#version",shader_source) then
+        shader_source = "#version 100\n" & shader_source
+    end if
+    integer shader = glCreateShader(stype)
+--  glShaderSource(shader, src)
+    glShaderSource(shader, shader_source)
+    glCompileShader(shader)
+    if not glGetShaderParameter(shader, GL_COMPILE_STATUS) then
+        crash(glGetShaderInfoLog(shader))
+    end if
+--?shader
+    return shader
+end function
+
+constant vertices = { -0.5, -0.5, 0,    -- (bl)
+                      +0.5, -0.5, 0,    -- (br)
+                      -0.5, +0.5, 0 },  -- (tl)
+--                    +0.5, +0.5, 0 },  -- (tr)
+         colours = { 1, 0, 0, 1,    -- red (bl)
+                     0, 1, 0, 1,    -- green (br)
+                     0, 0, 1, 1 }   -- blue (tl)
+
+procedure set_shader(gdx canvas)
+--  IupGLMakeCurrent(canvas)
+--  ?"IupGLMakeCurrent(canvas)?"
+--  glSetPixelFormat(hDC)
+--  hRC = wglCreateContext(hDC)
+--  wglMakeCurrent(hDC, hRC)
+    glMakeCurrent(canvas)
+
+--?9/0
+-- gldata->device = GetDC(gldata->window);
+--HGLRC tempContext = wglCreateContext(gldata->device);
+--wglMakeCurrent(gldata->device, tempContext);   /* wglGetProcAddress only works with an active context */
+--  if (wglMakeCurrent(gldata->device, gldata->context)==FALSE)
+--wglMakeCurrent(hdc, hglrc)
+--  glMakeCurrent(canvas)
+    integer shaderProgram = glCreateProgram()
+    glAttachShader(shaderProgram, get_shader(vertex_shader,GL_VERTEX_SHADER))
+    glAttachShader(shaderProgram, get_shader(fragment_shader,GL_FRAGMENT_SHADER))
+    glLinkProgram(shaderProgram)
+    if not glGetProgramParameter(shaderProgram, GL_LINK_STATUS) then
+        crash(glGetProgramInfoLog(shaderProgram))
+    end if
+--glValidateProgram(program);
+--GL_VALIDATE_STATUS
+    glUseProgram(shaderProgram)
+    // Get the indexes to communicate vertex attributes to the program.
+    integer positionAttr = glGetAttribLocation(shaderProgram, "a_position"),
+            colorAttr = glGetAttribLocation(shaderProgram, "a_color")
+
+    // And specify that we will be actually delivering data to those attributes.
+    glEnableVertexAttribArray(positionAttr)
+    glEnableVertexAttribArray(colorAttr)
+
+    // Store vertex positions and colors in array buffer objects.
+    integer positionBuffer = glCreateBuffer()
+    glBindBuffer(GL_ARRAY_BUFFER, positionBuffer)
+--  {integer size, atom pData} = glFloat32Array(vertices)
+--  integer size = length(vertices)*4
+--  atom pData = glFloat32Array(vertices)
+--  glBufferData(GL_ARRAY_BUFFER, size, pData, GL_STATIC_DRAW)
+    glBufferData(GL_ARRAY_BUFFER, glFloat32Array(vertices,true), GL_STATIC_DRAW)
+    glEnableVertexAttribArray(positionBuffer)
+    integer colorBuffer = glCreateBuffer()
+    glBindBuffer(GL_ARRAY_BUFFER, colorBuffer)
+--  {size, pData} = glFloat32Array(colours)
+--  size = length(colours)*4
+--  pData = glFloat32Array(colours)
+--  glBufferData(GL_ARRAY_BUFFER, size, pData, GL_STATIC_DRAW)
+    glBufferData(GL_ARRAY_BUFFER, glFloat32Array(colours,true), GL_STATIC_DRAW)
+    glEnableVertexAttribArray(colorBuffer)
+    glEnable(GL_DEPTH_TEST)
+    //   Specify the array data to render. 
+    //   3 and 4 are the lengths of the vectors (3 for XYZ, 4 for RGBA).
+    glBindBuffer(GL_ARRAY_BUFFER, positionBuffer)
+    glVertexAttribPointer(positionAttr, 3, GL_FLOAT, false, 0, 0)
+    glEnableVertexAttribArray(positionAttr)
+    glBindBuffer(GL_ARRAY_BUFFER, colorBuffer)
+    glVertexAttribPointer(colorAttr, 4, GL_FLOAT, false, 0, 0)
+    glEnableVertexAttribArray(colorAttr)
+end procedure
+
+bool drawn = false
+
+procedure redraw(gdx canvas, integer w, h)
+    if not drawn then set_shader(canvas) end if
+    if not drawn or platform()!=JS then
+--      glClearColor(0.3, 0.3, 0.3, 1.0)
+--      integer {w,h} = gGetIntInt(canvas,"DRAWSIZE[*charsize]")
+--?{w,h}
+        glViewport(0, 0, w, h)
+        glClearColor(0.5, 0.5, 0.5, 1.0)
+        glClear(GL_COLOR_BUFFER_BIT || GL_DEPTH_BUFFER_BIT)
+
+        // Draw triangles using the specified arrays.
+        integer numVertices = length(vertices)/3  // 3 coordinates per vertex
+        glDrawArrays(GL_TRIANGLES, 0, numVertices)
+
+        glFinish()
+        glSwapBuffers(canvas)
+
+        // Check for errors.
+        while true do
+            integer e = glGetError()
+            if e=GL_NO_ERROR then exit end if
+            printf(1,"GL error %d\n", e)
+        end while
+
+        glFlush()
+        drawn = true
+    end if
+--  return TG_DEFAULT
+end procedure
+
+procedure main()
+    
+--  gCanvasOpen()
+--  canvas = gCanvas(action, "SIZE=640x480")
+    canvas = gCanvas(redraw)
+--  dlg = gDialog(canvas,`OpenGLShader` "TITLE=, SHRINK=YES")
+    dlg = gDialog(canvas,`OpenGLShader`,`SIZE=640x480`)
+--  IupMap(dlg)
+--  set_shader()
+    gMainLoop(dlg)
+end procedure
+main()
+--*!/
+
+--/*
+OK, I've inccorporated that code into my 24,000 line GUI, but despite calling glViewport(0,0,638,448)
+all I'm getting is a 10x10 square, which to be fair would have been the size of the canvas when saving
+hDC in WM_CREATE. I can turn it red by changing it to glClearColor(1.0,0.0,0.0,1.0), so OpenGL is up
+and running.
+
 with javascript_semantics
 requires("1.0.1")
 include pGUI.e
@@ -16,8 +212,31 @@ include opengl.e
 Ihandln dlg
 Ihandle canvas
 
+--/*
+I haven't run this for several years, but I'm certain it used to work:
 constant fragment_shader = """
 precision highp float;
+varying vec4 v_color;
+void main(void) {
+    // "Varying" variables are implicitly interpolated across triangles.
+    gl_FragColor = v_color;
+}"""
+integer shader = glCreateShader(GL_FRAGMENT_SHADER)
+glShaderSource(shader, fragment_shader)
+glCompileShader(shader)
+It now failes with:
+ERROR: 0:2: '' :  syntax error, unexpected IDENTIFIER
+ERROR: 1 compilation errors.  No code generated.
+-==> needs #version 100
+--*/
+
+constant fragment_shader = """
+#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
 varying vec4 v_color;
 void main(void) {
     // "Varying" variables are implicitly interpolated across triangles.
@@ -32,13 +251,20 @@ void main(void) {
     v_color = a_color;
 }"""
 
-function get_shader(string src, integer stype)
+--function get_shader(string src, integer stype)
+function get_shader(string shader_source, integer stype)
+--?{"get_sharder",shorten(src)}
+    if not begins("#version",shader_source) then
+        shader_source = "#version 100\n" & shader_source
+    end if
     integer shader = glCreateShader(stype)
-    glShaderSource(shader, src)
+--  glShaderSource(shader, src)
+    glShaderSource(shader, shader_source)
     glCompileShader(shader)
     if not glGetShaderParameter(shader, GL_COMPILE_STATUS) then
         crash(glGetShaderInfoLog(shader))
     end if
+--?shader
     return shader
 end function
 
@@ -59,6 +285,8 @@ procedure set_shader()
     if not glGetProgramParameter(shaderProgram, GL_LINK_STATUS) then
         crash(glGetProgramInfoLog(shaderProgram))
     end if
+--glValidateProgram(program);
+--GL_VALIDATE_STATUS
     glUseProgram(shaderProgram)
     // Get the indexes to communicate vertex attributes to the program.
     integer positionAttr = glGetAttribLocation(shaderProgram, "a_position"),
@@ -71,12 +299,16 @@ procedure set_shader()
     // Store vertex positions and colors in array buffer objects.
     integer positionBuffer = glCreateBuffer()
     glBindBuffer(GL_ARRAY_BUFFER, positionBuffer)
-    {integer size, atom pData} = glFloat32Array(vertices)
+--  {integer size, atom pData} = glFloat32Array(vertices)
+    integer size = lengh(vertices)
+    atom pData = glFloat32Array(vertices)
     glBufferData(GL_ARRAY_BUFFER, size, pData, GL_STATIC_DRAW)
     glEnableVertexAttribArray(positionBuffer)
     integer colorBuffer = glCreateBuffer()
     glBindBuffer(GL_ARRAY_BUFFER, colorBuffer)
-    {size, pData} = glFloat32Array(colours)
+--  {size, pData} = glFloat32Array(colours)
+    size = length(colours)
+    pData = glFloat32Array(colours)
     glBufferData(GL_ARRAY_BUFFER, size, pData, GL_STATIC_DRAW)
     glEnableVertexAttribArray(colorBuffer)
     glEnable(GL_DEPTH_TEST)
@@ -93,6 +325,7 @@ end procedure
 bool drawn = false
 
 function action(Ihandle /*ih*/)
+    if not drawn then set_shader() end if
     if not drawn or platform()!=JS then
         glClearColor(0.3, 0.3, 0.3, 1.0)
         integer {w,h} = IupGetIntInt(canvas,"DRAWSIZE")
@@ -121,8 +354,8 @@ procedure main()
 --  IupGLCanvasOpen()
     canvas = IupGLCanvas(Icallback("action"), "RASTERSIZE=640x480")
     dlg = IupDialog(canvas, "TITLE=OpenGLShader, SHRINK=YES")
-    IupMap(dlg)
-    set_shader()
+--  IupMap(dlg)
+--  set_shader()
     IupShow(dlg)
     if platform()!=JS then
         IupMainLoop()
@@ -131,4 +364,4 @@ procedure main()
     end if
 end procedure
 main()
-
+--*/

@@ -1,0 +1,66 @@
+--
+-- demo\rosetta\damerau_levenshtein.exw
+-- ====================================
+--
+function damerau_levenshtein(string src, tgt)
+    integer n = length(src),
+            m = length(tgt),
+            maxdist = n+m
+    sequence d = repeat(repeat(0,m+2),n+2) -- distance
+    d[1][1] = maxdist
+    for i=2 to n+2 do
+        d[i][1] = maxdist
+        d[i][2] = i-2
+    end for
+    for j=2 to m+2 do
+        d[1][j] = maxdist
+        d[2][j] = j-2
+    end for
+    sequence last_seen = repeat(1,255)
+    for i=2 to n+1 do
+        integer last_match = 1
+        for j=2 to m+1 do
+            integer i1 = last_seen[tgt[j-1]],
+                    j1 = last_match,
+                     k = (i-i1-1)+1+(j-j1-1),
+                  cost = src[i-1]!=tgt[j-1]
+            if cost==0 then last_match = j end if
+            d[i+1][j+1] = min({
+                d[i][j]+cost,   -- substitution
+                d[i+1][j]+1,    -- insertion 
+                d[i][j+1]+1,    -- deletion 
+                d[i1][j1]+k     -- transposition
+            })
+        end for
+        last_seen[src[i-1]] = i
+    end for
+    return d[n+1][m+1]
+end function
+
+constant tests = {
+    {"", ""},
+    {"", "abc"},
+    {"cat", "cat"},
+    {"form", "from"},
+    {"CA", "ABC"},
+    {"kitten", "sitting"},
+    {"ab", "ba"}
+}
+
+for t in tests do
+    string {a,b} = t
+    integer dl = damerau_levenshtein(a,b)
+    printf(1,"'%s' & '%s' = %d\n",{a,b,dl})
+end for
+--/*
+Output:
+' ' & ' ' = 0
+' ' & 'abc' = 3
+'cat' & 'cat' = 0
+'form' & 'from' = 1
+'CA' & 'ABC' = 2
+'kitten' & 'sitting' = 3
+'ab' & 'ba' = 1
+--*/
+?"done"
+wait_key()

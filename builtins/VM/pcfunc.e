@@ -115,24 +115,38 @@ include builtins\VM\pUnassigned.e   -- opCallOnceYeNot etc
 --include builtins\VM\pcallfunc.e
 
 
-#ilASM{ jmp !opCallOnceYeNot }
+--#ilASM{ jmp !opCallOnceYeNot }
 
-constant e16cbchop      = 16    -- call_backs cannot have optional parameters
-constant e72iri         = 72    -- invalid routine_id
-constant e73atodmbs     = 73    -- argument to open_dll must be string
-constant e74dcfpe       = 74    -- define_c_func/proc parameter error
-constant e75cbrpmaba    = 75    -- call back routine parameters must all be atoms
---constant e81ipicfp        = 81    -- insufficient parameters in call_func/proc()
-constant e84cbpmbropr   = 84    -- call_back parameter must be routine_id or {'+',routine_id}
-constant e88atcfpmbaos  = 88    -- arguments to c_func/proc must be atoms or strings
---constant e89tmpicfp   = 89    -- too many parameters in call_func/proc()
-constant e116rrnp       = 116   -- routine requires %d parameters, not %d
-constant e117rdnrav     = 117   -- routine does not return a value
-constant e118rrav       = 118   -- routine returns a value
+local bool bUse_libffi = false
+object ffi_path = NULL
+
+global function use_libffi(integer flag, string fullpath="")
+    -- flag may be true/false to set it, or -1 to just query
+    bool prev = bUse_libffi
+    ffi_path = fullpath
+    if flag!=-1 then -- query only
+        assert(flag=true or flag=false)
+        bUse_libffi = flag
+    end if
+    return prev
+end function
+
+local constant e16cbchop    = 16,   -- call_backs cannot have optional parameters
+               e72iri       = 72,   -- invalid routine_id
+               e73atodmbs   = 73,   -- argument to open_dll must be string
+               e74dcfpe     = 74,   -- define_c_func/proc parameter error
+               e75cbrpmaba  = 75,   -- call back routine parameters must all be atoms
+--             e81ipicfp    = 81,   -- insufficient parameters in call_func/proc()
+               e84cbpmbropr = 84,   -- call_back parameter must be routine_id or {'+',routine_id}
+               e88atcfpmbas = 88,   -- arguments to c_func/proc must be atoms or strings
+--             e89tmpicfp   = 89,   -- too many parameters in call_func/proc()
+               e116rrnp     = 116,  -- routine requires %d parameters, not %d
+               e117rdnrav   = 117,  -- routine does not return a value
+               e118rrav     = 118,  -- routine returns a value
 --5/10/21 (safe_mode)
-constant e124npism      = 124   -- not permitted in safe_mode
+               e124npism    = 124   -- not permitted in safe_mode
 
-procedure fatalN(integer level, integer errcode, integer ep1=0, integer ep2=0)
+local procedure fatalN(integer level, integer errcode, integer ep1=0, integer ep2=0)
 -- level is the number of frames to pop to obtain an era (must be >=2).
 -- we report errors on (eg) the c_func call, not in c_func below, so
 -- obviously c_func itself calls fatalN(2..), whereas if c_func calls
@@ -148,16 +162,12 @@ procedure fatalN(integer level, integer errcode, integer ep1=0, integer ep2=0)
             mov edi,[ep1]
             mov esi,[ep2]
           @@:
---EXCEPT
---X         mov edx,[ebp+16]    -- era
             mov edx,[ebp+28]    -- era
---??        mov edx,[ebp+12]    -- called from address (or just use :!fatalN...)
             mov ebp,[ebp+20]    -- (nb no local vars after this!)
             sub ecx,1
             jg @b
             sub edx,1
             jmp :!iDiag         -- fatal error (see pdiagN.e)
---          jmp :!fatalN        -- fatal error (see pdiagN.e)
             int3
         [64]
             mov rcx,[level]
@@ -165,45 +175,35 @@ procedure fatalN(integer level, integer errcode, integer ep1=0, integer ep2=0)
             mov rdi,[ep1]
             mov rsi,[ep2]
           @@:
---EXCEPT
---X         mov rdx,[rbp+32]    -- era
             mov rdx,[rbp+56]    -- era
---??        mov rdx,[rbp+24]    -- called from address
             mov rbp,[rbp+40]    -- (nb no local vars after this!)
             sub rcx,1
             jg @b
             sub rdx,1
             jmp :!iDiag         -- fatal error (see pdiagN.e)
---          jmp :!fatalN        -- fatal error (see pdiagN.e)
             int3
         []
           }
     ?9/0
 end procedure
 
-function toString(sequence name, integer errcode, integer level)
--- Explicitly convert a dword-sequence to an 8-bit string
--- errcode is one of the constants defined above (e73..e88)
-    integer nlen = length(name)
-    string res = repeat(' ',nlen)
-    for i=1 to nlen do
-        object ch = name[i]
-        if atom(ch) then
-            ch = and_bits(ch,#FF)
-            res[i] = ch
-        else
-            fatalN(level,errcode)
-        end if
+local function toString(sequence name, integer errcode, integer level)
+    -- Explicitly convert a dword-sequence to an 8-bit string
+    -- errcode is one of the constants defined above (e73..e88)
+    string res = ""
+    for ch in name do
+        if not integer(ch) then fatalN(level,errcode) end if
+        res &= and_bits(ch,#FF)
     end for
     return res
 end function
 
 --5/10/21 (safe_mode)
-integer libaninit = 0
-sequence libaddrs, libnames, libsafe
+local integer libaninit = 0
+local sequence libaddrs, libnames, libsafe
 
-function OpenOneDLL(sequence filename)
-atom res
+local function OpenOneDLL(sequence filename)
+    atom res
     if not string(filename) then
         --DEV add to test/terror: open_dll({'u','s','e','r',"32.dll"}) -- e73atodmbs
         filename = toString(filename,e73atodmbs,4)
@@ -285,7 +285,8 @@ atom res
     return res
 end function
 
-global function open_dll(sequence filename, integer bCrash = true)
+global function open_dll(sequence filename, integer bCrash=true)
+--?"open_dll"
     -- 1.0.2: now crashes by default, unless filename is "" (which is Linux-only)
     -- (also no longer supports open_dll({'u','s','e','r','3','2','.','d','l','l'}).
     atom res = 0
@@ -442,6 +443,57 @@ local function get_safe(atom lib)
         if safe then safe = libsafe[safe] end if
     end if
     return safe
+end function
+
+local constant W = platform()=WINDOWS, 
+              MW = machine_word(), 
+             M32 = machine_bits()==32,
+             M64 = machine_bits()==64
+
+local bool m_init = false
+local sequence m_type, m_types, c_size, m_funcs
+
+local procedure init_m()
+--             1         2          3   4        5  6  7   8
+    m_type = {"sint8",  "sint16",   0, "sint32", 0, 0, 0, "sint64",  -- signed ints
+              "uint8",  "uint16",   0, "uint32", 0, 0, 0, "uint64",  -- unsigned ints
+              "pointer","pointer",  0, "float",  0, 0, 0, "double", -- string/IEE754
+              "void"}
+    m_types = {C_BYTE,   C_SHORT,   0,  C_INT,   0, 0, 0,  C_INT64,
+               C_UCHAR,  C_USHORT,  0,  C_UINT,  0, 0, 0,  C_QWORD,
+               C_STRING, C_WSTRING, 0,  C_FLOAT, 0, 0, 0,  C_DOUBLE,
+               C_VOID}
+    c_size = { 1,        2,         0,  4,       0, 0, 0,  8,
+               1,        2,         0,  4,       0, 0, 0,  8,
+               MW,       MW,        0,  4,       0, 0, 0,  8,
+               0}
+    m_funcs = { 0 } -- skip -1, which indicates an error (used with -ve indices)
+    m_init = true
+end procedure
+
+local type c_type(integer ct)
+    if not m_init then init_m() end if
+    if ct>=C_BYTE then
+        if ct>C_DOUBLE
+        or and_bits(ct,#0300000F)!=ct
+        -- (will already have failed if not leading #01|2|3)
+        or count_bits(ct&&#0F)!=1 then -- (trailing 1|2|4|8)
+            return false
+        end if
+        ct = (floor(ct/#1000000)-1)*8+and_bits(ct,#0F) -- 1..24
+        if c_size[ct]=0 then ?9/0 end if -- (Shd be impossible, aka
+        -- do NOT replace with return false that never happens, pls)
+    end if
+    bool ok = ct>=1 and ct<=length(m_type) -- (aka integer cdx)
+    return ct*ok -- (0|false or valid index to m_type[], etc.)
+end type
+
+global function sizeof(integer ct) -- (ct is a c_type or already udx)
+    if not m_init then init_m() end if
+    integer udx = c_type(ct),
+            res = c_size[udx]
+    assert(res!=0)
+    return res
 end function
 
 procedure check(object o, integer level)
@@ -604,7 +656,7 @@ end procedure
 --if not tinit then Tinit() end if  -- (not necessary)
 
 --global function define_c_func(object lib, fname, args, atom return_type, bool bCrash = true)
-function define_c(object lib, fname, args, atom return_type, bool bCrash)
+function define_c(object lib, fname, args, integer return_type, bool bCrash)
 --
 -- Define the characteristics of either:
 --  * a C function in a dll or .so file, or
@@ -747,6 +799,7 @@ integer res
         check(args[i],level)
     end for
     if return_type then
+        -- aside: C_VOID would fail this, because it should! ("not bUse_libffi" here)
         check(return_type,2)
     end if
 
@@ -768,12 +821,437 @@ integer res
     return res
 end function
 
-global function define_c_func(object lib, fname, args, atom return_type, bool bCrash = true)
-    if return_type<=1 then ?9/0 end if
-    return define_c(lib, fname, args, return_type, bCrash)
+atom libffi
+
+local function get_ffi_type(integer ct) -- (ct is c_type or udx)
+    integer udx = c_type(ct)
+    object cti = m_type[udx]
+    if string(cti) then
+        string ftcti = "ffi_type_"&cti
+        cti = define_c_var(libffi,ftcti)
+        m_type[udx] = cti
+    end if
+    atom res = cti
+    return res
 end function
 
-global function define_c_proc(object lib, object name, sequence args, bool bCrash = true)
+--DEV these should really be constants, resolved at compile-time... v2.0 maybe...
+--/*
+-- note first 3 are for 64-bit use only, and next 3 for 32-bit only:
+local constant FFI_WIN64 = iff(W?1:3),
+               FFI_GNUW64 = iff(W?2:4),
+               FFI_UNIX64 = 2,
+               FFI_SYSV = 1,
+               FFI_STDCALL = iff(W?2:5),
+               FFI_MS_CDECL = iff(W?5:8),
+               FFI_DEFAULT_ABI = iff(M64?iff(W?FFI_WIN64:FFI_UNIX64)
+                                        :iff(W?FFI_MS_CDECL:FFI_SYSV))
+
+--local constant FFI_TRAMPOLINE_SIZE = IFF(m64?32:16)
+
+local constant {ffi_type_size,      -- size_t
+                ffi_type_alignment, -- unsigned short
+                ffi_type_type,      -- unsigned short
+                ffi_type_elements,  -- ffi_type**
+                SIZEOF_FFI_TYPE} = iff(M64?{0,8,10,16,24}
+                                          :{0,4, 6, 8,12}),
+               {cif_abi,        -- ffi_abi
+                cif_nargs,      -- unsigned int
+                cif_arg_types,  -- ffi_type**
+                cif_rtype,      -- ffi_type*
+                cif_bytes,      -- unsigned int
+                cif_flags,      -- unsigned int
+                SIZEOF_FFI_CIF} = iff(M64?{0,4,8,16,24,28,32}
+                                         :{0,4,8,12,16,20,24})
+
+-- suppress unused warnings:
+if cif_abi or cif_bytes or cif_flags then end if
+--*/
+integer FFI_WIN64, FFI_GNUW64, FFI_UNIX64, FFI_SYSV, FFI_STDCALL, FFI_MS_CDECL, FFI_DEFAULT_ABI,
+        ffi_type_size, ffi_type_alignment, ffi_type_type, ffi_type_elements, SIZEOF_FFI_TYPE,
+        cif_abi, cif_nargs, cif_arg_types, cif_rtype, cif_bytes, cif_flags, SIZEOF_FFI_CIF
+
+local constant FFI_OK = 0
+--             FFI_BAD_TYPEDEF = 1,
+--             FFI_BAD_ABI = 2,
+--             FFI_BAD_ARGTYPE = 3,
+sequence ffi_errors
+
+integer x_ffi_prep_cif = 0,
+        x_ffi_call,
+        x_ffi_get_struct_offsets
+
+local procedure lib_ffi_init()
+
+    -- note first 3 are for 64-bit use only, and next 3 for 32-bit only:
+    FFI_WIN64 = iff(W?1:3)
+    FFI_GNUW64 = iff(W?2:4)
+    FFI_UNIX64 = 2
+    FFI_SYSV = 1
+    FFI_STDCALL = iff(W?2:5)
+    FFI_MS_CDECL = iff(W?5:8)
+    FFI_DEFAULT_ABI = iff(M64?iff(W?FFI_WIN64:FFI_UNIX64)
+                             :iff(W?FFI_MS_CDECL:FFI_SYSV))
+
+    {ffi_type_size,             -- size_t
+     ffi_type_alignment,        -- unsigned short
+     ffi_type_type,             -- unsigned short
+     ffi_type_elements,         -- ffi_type**
+     SIZEOF_FFI_TYPE} = iff(M64?{0,8,10,16,24}
+                               :{0,4, 6, 8,12})
+
+    {cif_abi,                   -- ffi_abi
+     cif_nargs,                 -- unsigned int
+     cif_arg_types,             -- ffi_type**
+     cif_rtype,                 -- ffi_type*
+     cif_bytes,                 -- unsigned int
+     cif_flags,                 -- unsigned int
+     SIZEOF_FFI_CIF} = iff(M64?{0,4,8,16,24,28,32}
+                              :{0,4,8,12,16,20,24})
+
+-- suppress unused warnings:
+--if cif_abi or cif_bytes or cif_flags then end if
+
+    ffi_errors = {"FFI_BAD_TYPEDEF",
+                  "FFI_BAD_ABI",
+                  "FFI_BAD_ARGTYPE"}
+
+    if string(ffi_path) and length(ffi_path) then
+        libffi = open_dll(ffi_path)
+    else
+        string ffi_name = iff(W?sprintf("libffi-8.%d.dll",machine_bits())
+                               :        "libffi.so.8"                   )
+--ffi_name = "libffi-8.dll"
+        libffi = open_dll(ffi_name,false)
+        if libffi=NULL then
+            -- try to load from \builtins
+            string bp = include_path()
+            libffi = open_dll(join_path({bp,ffi_name}),false)
+        end if
+    end if
+    if libffi=NULL then ?9/0 end if
+    x_ffi_prep_cif = define_c_func(libffi,"+ffi_prep_cif",{C_PTR,C_INT,C_UINT,C_PTR,C_PTR},C_INT)
+    x_ffi_call = define_c_proc(libffi,"+ffi_call",{C_PTR,C_PTR,C_PTR,C_PTR})
+    x_ffi_get_struct_offsets = define_c_func(libffi,"+ffi_get_struct_offsets",{C_INT,C_PTR,C_PTR},C_INT)
+    bUse_libffi = true
+end procedure
+
+--****
+-- === C Type Identifiers
+-- These values are returned by [[:type_id]] to identify the simple type of the
+-- parameter type constants listed above or created using [[:define_c_type]].
+--
+-- See Also:
+--   [[:define_c_type]], [[:type_id]]
+
+local constant
+    FFI_TYPE_VOID       =  0,
+    FFI_TYPE_INT        =  1,
+    FFI_TYPE_FLOAT      =  2,
+    FFI_TYPE_DOUBLE     =  3,
+    FFI_TYPE_LONGDOUBLE =  4,
+    FFI_TYPE_UINT8      =  5,
+    FFI_TYPE_SINT8      =  6,
+    FFI_TYPE_UINT16     =  7,
+    FFI_TYPE_SINT16     =  8,
+    FFI_TYPE_UINT32     =  9,
+    FFI_TYPE_SINT32     = 10,
+    FFI_TYPE_UINT64     = 11,
+    FFI_TYPE_SINT64     = 12,
+    FFI_TYPE_STRUCT     = 13,
+    FFI_TYPE_POINTER    = 14
+--  FFI_TYPE_COMPLEX    = 15
+
+--**
+-- Create a C structure definition comprised of one or more sequential C types.
+--
+--global function define_c_struct(sequence members, integer abi=FFI_DEFAULT_ABI)
+global function define_c_struct(sequence members, integer abi=-1)
+    if x_ffi_prep_cif=0 then lib_ffi_init() end if
+    if abi=-1 then abi=FFI_DEFAULT_ABI end if
+
+    for i,m in members do
+        if sequence(m) then
+            members[i] = define_c_struct(repeat(m[1],m[2]))
+        end if
+    end for
+
+    atom pstruct = allocate(SIZEOF_FFI_TYPE)
+
+    integer n_members = length(members)
+    atom pmembers = allocate(machine_word()*(n_members+1))
+
+    poken(pmembers,apply(members,get_ffi_type))
+    poken(pmembers+machine_word()*n_members,NULL)
+
+    poken(pstruct+ffi_type_size,0)
+    poke2(pstruct+ffi_type_alignment,0)
+    poke2(pstruct+ffi_type_type,FFI_TYPE_STRUCT)
+    poken(pstruct+ffi_type_elements,pmembers)
+
+    integer status = c_func(x_ffi_get_struct_offsets,{abi,pstruct,NULL})
+
+    if status!=FFI_OK then
+        crash("ffi_get_struct_offsets() returned %s (%d)",{ffi_errors[status],status})
+    end if
+    m_type &= pstruct
+    m_types &= {members}
+    c_size &= peeknu(pstruct+ffi_type_size)
+
+    return length(m_type) -- a udx
+end function
+
+--**
+-- Get the type ID of the specified data type.
+--
+-- Parameters:
+-- # ##c_type## A C data type constant
+--
+-- Returns:
+--   The type ID of the specified data type.
+--
+local function type_id(c_type ct)
+    atom pstruct = get_ffi_type(ct)
+    return peek2u(pstruct+ffi_type_type)
+end function
+
+--**
+-- Get a sequence of the types comprising a structure.
+--
+local function get_struct_members(c_type ct)
+    sequence result = {}
+    atom pstruct = get_ffi_type(ct),
+         members = peeknu(pstruct+ffi_type_elements)
+    if members!=NULL then
+        atom member = peeknu(members)
+        while member do
+            result &= member
+            members += machine_word()
+            member = peeknu(members)
+        end while
+    end if
+    return result
+end function
+
+--**
+-- Get a sequence of the member offsets (in bytes) of a structure.
+--
+local function get_struct_offsets(c_type ct, integer count=0)
+
+    if count=0 then
+        sequence members = get_struct_members(ct)
+        count = length(members)
+    end if
+
+    sequence result = repeat(0,count)
+
+    if type_id(ct)=FFI_TYPE_STRUCT then
+
+        atom buffer = allocate(machine_word()*count),
+             pstruct = get_ffi_type(ct)
+
+        integer status = c_func(x_ffi_get_struct_offsets,{FFI_DEFAULT_ABI,pstruct,buffer})
+        if status!=FFI_OK then
+            crash("ffi_get_struct_offsets() returned %s (%d)",{ffi_errors[status],status})
+        end if
+
+        for i=1 to count do
+            result[i] = peeknu(buffer+machine_word()*(i-1))
+        end for
+
+        free(buffer)
+    end if
+
+    return result
+end function
+
+
+--**
+-- Read a value of the specified type from memory.
+--
+--forward local function peek_struct(atom ptr, c_type ct)
+forward local function peek_struct(atom ptr, integer ct)
+local function peek_type(atom ptr, c_type ct)
+
+    integer id = type_id(ct)
+
+    switch id do
+        case FFI_TYPE_VOID:         return NULL                             -- 0 (undefined?)
+        case FFI_TYPE_INT:          return peek4s(ptr)                      -- 1 (deprecated?)
+        case FFI_TYPE_FLOAT:        return float32_to_atom(peek({ptr,4}))   -- 2
+        case FFI_TYPE_DOUBLE:       return float64_to_atom(peek({ptr,8}))   -- 3
+        case FFI_TYPE_LONGDOUBLE:   return float80_to_atom(peek({ptr,10}))  -- 4
+        case FFI_TYPE_UINT8:        return peek1u(ptr)                      -- 5
+        case FFI_TYPE_SINT8:        return peek1s(ptr)                      -- 6
+        case FFI_TYPE_UINT16:       return peek2u(ptr)                      -- 7
+        case FFI_TYPE_SINT16:       return peek2s(ptr)                      -- 8
+        case FFI_TYPE_UINT32:       return peek4u(ptr)                      -- 9
+        case FFI_TYPE_SINT32:       return peek4s(ptr)                      -- 10
+        case FFI_TYPE_UINT64:       return peek8u(ptr)                      -- 11
+        case FFI_TYPE_SINT64:       return peek8s(ptr)                      -- 12
+--      case FFI_TYPE_STRUCT:       return peek_struct(ptr,c_type)          -- 13
+        case FFI_TYPE_STRUCT:       return peek_struct(ptr,ct)              -- 13
+        case FFI_TYPE_POINTER:      return peeknu(ptr)                      -- 14
+    end switch
+
+    crash("Unknown type ID %d",{id})
+
+end function
+
+--**
+-- Read the values of a structure from memory.
+--
+--local function peek_struct(atom ptr, c_type ct)
+local function peek_struct(atom ptr, integer ct)
+
+--  sequence members = get_struct_members(ct),
+    integer udx = c_type(ct)
+ -- sequence members = get_struct_members(udx),
+    sequence members = m_types[udx],
+             offsets = get_struct_offsets(ct,length(members)),
+             result = repeat(NULL,length(members))
+
+    for i=1 to length(members) do
+        result[i] = peek_type(ptr+offsets[i],members[i])
+    end for
+
+    return result
+end function
+
+--**
+-- Write a value of the specified type into memory.
+--
+--forward local procedure poke_struct(atom ptr, c_type ct, object vals)
+forward local procedure poke_struct(atom ptr, integer ct, object vals)
+local procedure poke_type(atom ptr, c_type ct, object v)
+
+    integer id = type_id(ct)
+
+    if id!=FFI_TYPE_VOID then                                           -- 0 (undefined?)
+        switch id do
+            case FFI_TYPE_FLOAT:        poke(ptr,atom_to_float32(v))    -- 2
+            case FFI_TYPE_DOUBLE:       poke(ptr,atom_to_float64(v))    -- 3
+            case FFI_TYPE_LONGDOUBLE:   poke(ptr,atom_to_float80(v))    -- 4
+            case FFI_TYPE_UINT8,                                        -- 5
+                 FFI_TYPE_SINT8:        poke(ptr,v)                     -- 6
+            case FFI_TYPE_UINT16,                                       -- 7
+                 FFI_TYPE_SINT16:       poke2(ptr,v)                    -- 8
+            case FFI_TYPE_INT,                                          -- 1 (deprecated?)
+                 FFI_TYPE_UINT32,                                       -- 9
+                 FFI_TYPE_SINT32:       poke4(ptr,v)                    -- 10
+            case FFI_TYPE_UINT64,                                       -- 11
+                 FFI_TYPE_SINT64:       poke8(ptr,v)                    -- 12
+            case FFI_TYPE_STRUCT:       poke_struct(ptr,ct,v)           -- 13
+            case FFI_TYPE_POINTER:      poken(ptr,v)                    -- 14
+            else crash("unknown type id %d",{id})
+        end switch
+    end if
+end procedure
+
+--**
+-- Write the values of a structure into memory.
+--
+local procedure poke_struct(atom ptr, integer ct, object vals)
+
+    integer udx = c_type(ct)
+--  sequence members = get_struct_members(udx),
+    sequence members = m_types[udx],
+             offsets = get_struct_offsets(ct,length(members))
+
+    if atom(vals) then
+        vals = {vals}
+    end if
+
+    if length(vals)<length(members) then
+        vals &= repeat(NULL,length(members)-length(vals))
+    end if
+
+    for i,mi in members do
+        poke_type(ptr+offsets[i],mi,vals[i])
+    end for
+
+end procedure
+
+----**
+---- Allocate space for a structure and, optionally, fill it with values.
+---- [also invoked from cffi.e's allocate_struct() when appropriate, for compatibility,
+----    ie in phix allocate_struct() is officially part of cffi.e and expects id,cleanup,
+----    but that name got reused in the original Eu std\ffi.e, and the official name of 
+----    *this* function in phix is allocate_c_struct(), but cffi.e "shimmies over" when
+----    cleanup is sequence vals where it expected its own bool cleanup to be specified.]
+----
+--local function allocate_c_struct(c_type ct, sequence vals={}, bool bCleanup=true)
+--local function allocate_struct(c_type ct, sequence vals={}, bool bCleanup=true)
+--  assert(x_ffi_prep_cif!=0)
+--  integer udx = c_type(ct),
+--         size = c_size[udx]
+--  atom ptr = allocate(size,bCleanup)
+--  if ptr then
+--      mem_set(ptr,NULL,size)
+--      if length(vals) then
+--          poke_struct(ptr,ct,vals)
+--      end if
+--  end if
+--  return ptr
+--end function
+
+
+global function define_c_func(object lib, fname, args, integer return_type, bCrash=true, bUseLibFFI=bUse_libffi, nFrames=2)
+    if return_type<=1 then ?9/0 end if
+    if not bUseLibFFI then
+        return define_c(lib, fname, args, return_type, bCrash)
+    end if
+
+    integer abi = iff(W and M32?FFI_STDCALL:FFI_DEFAULT_ABI)
+
+    if fname[1]='+' then
+        if W then abi = iff(M32?FFI_MS_CDECL:FFI_GNUW64) end if
+        if length(fname)=2 and string(fname[2]) then
+            -- eg {'+',"fred"} (RDS Eu incompatible)
+            fname = fname[2]
+        else
+            -- "+fred" format                   
+            fname = fname[2..$]
+        end if
+--      fname = fname[2..$]
+    end if
+
+    atom fn = get_proc_address(lib,fname)
+    if fn=NULL then
+        if not bCrash then return -1 end if
+        crash("cannot link "&fname,nFrames:=nFrames)
+    end if
+
+    atom parg_types = NULL
+    integer nargs = length(args)
+
+    if nargs then
+        parg_types = allocate(machine_word()*nargs)
+        sequence arg_types = {}
+        for ai in args do
+            arg_types &= get_ffi_type(ai)
+        end for
+        poken(parg_types,arg_types)
+    end if
+
+    atom cif = allocate(SIZEOF_FFI_CIF),
+         rtype = get_ffi_type(return_type)
+    integer status = c_func(x_ffi_prep_cif,{cif,abi,nargs,rtype,parg_types})
+
+    if status!=FFI_OK then
+        crash("ffi_prep_cif() returned %s (%d)\n",{ffi_errors[status],status})
+    end if
+
+    m_funcs = append(m_funcs,{fn,cif,fname,args,return_type})
+
+    -- N.B. we return a negative integer to differentiate between routines defined
+    -- with dll:define_c_func/proc (positive) and ffi:define_c_func/proc (negative)
+
+    return -length(m_funcs)
+
+end function
+
+global function define_c_proc(object lib, object name, sequence args, bool bCrash=true, bUseLibFFI=bUse_libffi)
 --
 -- Define the characteristics of either:
 --  * a C function with a VOID return type / ignored return value, or
@@ -781,21 +1259,20 @@ global function define_c_proc(object lib, object name, sequence args, bool bCras
 --
 --  if bCrash>1 then ?9/0 end if
     assert(bCrash=false or bCrash=true," define_c_proc: bCrash is #%x",{bCrash})
-    return define_c(lib, name, args, 0, bCrash)
+    if not bUseLibFFI then
+        return define_c(lib, name, args, 0, bCrash)
+    end if
+    return define_c_func(lib,name,args,C_VOID,bCrash,bUseLibFFI,3)
 end function
 
 global function c_name(integer rid)
-    assert(rid>=1 and rid<=tmax)
---  -- result is {name,addr,args,return_type,convention,safe}
---  return table[rid]
---  -- better: (see comments in define_c_func.htm src)
---  sequence tn = table[rid]
---  string name = tn[1],
---  sequence args = tn[3]
---  integer return_type = tn[4]
---  return {name,args,return_type}
---  -- try3 ("")
-    string name = table[rid][1] -- (deliberately crash if not)
+    string name
+    if rid<0 then
+        rid = -rid
+        name = m_funcs[rid][3]
+    else    
+        name = table[rid][1]
+    end if
     return name
 end function
 
@@ -1912,7 +2389,7 @@ end if
                     ?9/0
                 end if
             end if
-            fatalN(3,e88atcfpmbaos,flag)
+            fatalN(3,e88atcfpmbas,flag)
         end if
     end for
 --DEV/SUG??
@@ -1943,14 +2420,93 @@ end function
 --integer static_ebp4 = 0
 
 global function c_func(integer rid, sequence args={})
-integer return_type
-atom addr
-object res
-integer esp4        -- Note: esp4 has fairly obvious use: save/restore value of e/rsp,
-                    --       easier&safer than "add e/rsp,length(args)*machine_word()",
-integer prev_ebp4   --       whereas this is subtler: maintain the e/rbp for call_backs
-                    --       and in fact has nothing to do with save/restore of e/rbp,
-                    --       at least not in any direct sense.
+
+    if rid<0 then
+        rid = -rid
+        if rid>length(m_funcs) or atom(m_funcs[rid]) then
+            crash("c_proc/c_func: bad routine number (%d)",{rid})
+        end if
+
+        {atom fn, atom cif, string name, sequence c_types, integer rtype} = m_funcs[rid]
+
+        integer nargs = peek4u(cif+cif_nargs)
+        atom parg_types = peeknu(cif+cif_arg_types),
+             return_type = peeknu(cif+cif_rtype)
+
+        if length(args)!=nargs then
+            crash("C routine %s() needs %d argument(s), not %d",{name,nargs,length(args)})
+        end if
+
+        atom pargs = NULL
+        sequence pfree = {}
+
+        if nargs then
+            sequence arg_types = peeknu({parg_types,nargs})
+
+            pargs = allocate(machine_word()*nargs)
+            pfree &= pargs
+
+            for i,ai in args do
+                atom ati = arg_types[i]
+                integer cti = c_types[i]
+                if sequence(ai) then
+                    if cti=C_STRING then
+                        ai = allocate_string(ai)
+                    elsif cti=C_WSTRING then
+                        ai = allocate_wstring(ai)
+                    end if
+                end if
+
+                integer mdx = find(ati,m_type),
+                        size = c_size[mdx]
+                atom parg = allocate(size)
+                poke_type(parg,mdx,ai)
+
+                poken(pargs+machine_word()*(i-1),parg)
+                pfree &= parg
+            end for
+
+        end if
+
+        atom p_ret_value = NULL
+        if rtype!=C_VOID then
+            -- return value should always be at least size of pointer
+            integer return_type_size = max(sizeof(rtype),machine_word())
+            p_ret_value = allocate(return_type_size)
+            pfree &= p_ret_value
+        end if
+
+        c_proc(x_ffi_call,{cif,fn,p_ret_value,pargs})
+
+        object ret_value = NULL
+
+        if rtype!=C_VOID then
+
+            ret_value = peek_type(p_ret_value,rtype)
+
+            if ret_value!=NULL then
+                if return_type=C_STRING then
+                    ret_value = peek_string(ret_value)
+                elsif return_type=C_WSTRING then
+                    ret_value = peek_wstring(ret_value)
+                end if
+            end if
+
+        end if
+    
+        free(pfree)
+
+        return ret_value
+    end if
+
+    integer return_type
+    atom addr
+    object res
+    integer esp4        -- Note: esp4 has fairly obvious use: save/restore value of e/rsp,
+                        --       easier&safer than "add e/rsp,length(args)*machine_word()",
+    integer prev_ebp4   --       whereas this is subtler: maintain the e/rbp for call_backs
+                        --       and in fact has nothing to do with save/restore of e/rbp,
+                        --       at least not in any direct sense.
 
 --DEV (temp, bug in pltype.e???)
 if platform()=LINUX then
@@ -1960,45 +2516,6 @@ if platform()=LINUX then
 end if
     {return_type,addr,esp4} = c_common(rid,args,FUNC)
 
---(DEV: delete once all types are handled)
---DEV inline, proper error[?]
---  if not find(return_type,{
-if 0 then -- 26/2/18... (not thread safe?)
-    integer k = find(return_type,{
---                           C_CHAR,        -- #01000001
-                             C_UCHAR,       -- #02000001
-                             C_SHORT,       -- #01000002
-                             C_USHORT,      -- #02000002
-                             C_INT,         -- #01000004    -- == C_LONG
-                             C_UINT,        -- #02000004    -- == C_ULONG, C_POINTER, C_PTR
---DEV
---#2000008,
-#1000008,
-                             C_FLOAT,       -- #03000004
-                             C_DOUBLE,      -- #03000008
---                               E_INTEGER,     -- #06000004    \
---                               E_ATOM,        -- #07000004     \ (Should probably be reserved
---                               E_SEQUENCE,    -- #08000004     /  for RDS Eu-built dlls)
---                               E_OBJECT,      -- #09000004    /
--- possibly:
---C:\Program Files\Phix\psym.e:1304 --  initialConstant("P_REF",          #04000004)??
---                               P_INTEGER,     -- #04010004    \
---                               P_ATOM,        -- #04030004     \ (ie reserved for Phix-built
---                               P_STRING,      -- #04040004      > dlls, if we ever get round
---                               P_SEQUENCE,    -- #040C0004     /  to creating them that is!)
---                               P_OBJECT,      -- #040F0004    /
---                           ""}) then      -- (dummy entry)
---                           $}) then       -- (dummy entry)
-                             $})
-    if k=0 then
---      printf(1,"c_func: return type %08x not yet coded/tested\n",return_type)
-        ?9/0    -- return type not yet coded/tested!
---DEV e15?
-    end if
-end if
-
---string r10is = "r10:#",
---     r11is = "r11:#"
     --
     -- Call the routine and convert result (in eax/ST0) to a Phix ref:
     --
@@ -2307,13 +2824,18 @@ end if
 end function
 
 global procedure c_proc(integer rid, sequence args={})
-integer return_type
-atom addr
-integer esp4        -- Note: esp4 has fairly obvious use: save/restore value of e/rsp,
-                    --       easier&safer than "add e/rsp,length(args)*machine_word()",
-integer prev_ebp4   --       whereas this is subtler: maintain the e/rbp for call_backs
-                    --       and in fact has nothing to do with save/restore of e/rbp,
-                    --       at least not in any direct sense.
+    if rid<0 then
+        {} = c_func(rid,args)
+        return
+    end if
+
+    integer return_type
+    atom addr
+    integer esp4        -- Note: esp4 has fairly obvious use: save/restore value of e/rsp,
+                        --       easier&safer than "add e/rsp,length(args)*machine_word()",
+    integer prev_ebp4   --       whereas this is subtler: maintain the e/rbp for call_backs
+                        --       and in fact has nothing to do with save/restore of e/rbp,
+                        --       at least not in any direct sense.
 
     {return_type,addr,esp4} = c_common(rid,args,PROC)
 

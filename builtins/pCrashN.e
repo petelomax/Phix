@@ -52,12 +52,18 @@ global procedure crash(string msg, object args={}, integer nFrames=1)
 end procedure
 
 global procedure assert(bool condition, string msg="", object args={}, integer nFrames=1)
-    string colon = iff(length(msg)?":":"")
-    if not condition then crash("assertion failure"&colon&msg,args,nFrames+1) end if
+    if not condition then
+        string afc = "assertion failure"
+        if length(msg) then
+            afc &= ": "
+            afc &= msg
+        end if
+        crash(afc,args,nFrames+1)
+    end if
 end procedure
 
 global procedure asserteq(object a, b, string msg="", object args={}, integer nFrames=1)
-    sequence tests = {"=","==","<","<=",">",">=","!="} -- (nb [2..7] flippable)
+    sequence tests = {"=","==","<","<=",">",">=","!="} -- (nb [2..7] flippable for msg)
     integer k = find(msg,tests), l = max(k,1)
     bool bOK
     switch l do

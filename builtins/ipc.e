@@ -26,16 +26,15 @@
 -- also see http://beej.us/guide/bgipc/output/html/singlepage/bgipc.html
 --  (esp semaphores [would need a separate Windows imlementation as well])
 
-global constant
-    SM_CREATE_EXIST = -1,
-    SM_CREATE_FAIL = -2,
-    SM_OPEN_FAIL = -3,
-    SM_MEM_FAIL = -4,
-    SM_STAT_FAIL = -5
+global constant SM_CREATE_EXIST = -1,
+                SM_CREATE_FAIL = -2,
+                SM_OPEN_FAIL = -3,
+                SM_MEM_FAIL = -4,
+                SM_STAT_FAIL = -5
 
 atom lib = -1,  -- libc/kernel32
-     xshmctl, xshmget, xshmat, xshmdt, xerrno,  -- Linux
-     xCreateFileMapping, xOpenFileMapping,      -- Windows
+     x_shmctl, x_shmget, x_shmat, x_shmdt, x_errno, -- Linux
+     xCreateFileMapping, xOpenFileMapping,          -- Windows
      xMapViewOfFile, xUnmapViewOfFile,
      xCloseHandle, xGetLastError
 
@@ -49,25 +48,21 @@ procedure ipc_init()
 
 --      lib = open_dll("libc.so.6")
         lib = open_dll("libc.so")
-        xshmctl = define_c_func(lib, "shmctl",
-                                {C_INT,     --  int shmid
-                                 C_INT,     --  int cmd
-                                 C_PTR},    --  struct shmid_ds *buf
-                                C_INT)      -- int
-        xshmget = define_c_func(lib, "shmget",
-                                {C_INT,     --  key_t key
-                                 C_UINT,    --  size_t size
-                                 C_INT},    --  int shmflg
-                                C_INT)      -- int
-        xshmat = define_c_func(lib, "shmat",
-                               {C_INT,      --  int shmid
-                                C_PTR,      --  const void *shmaddr
-                                C_INT},     --  int shmflg
-                               C_PTR)       -- void *
-        xshmdt = define_c_func(lib, "shmdt",
-                               {C_PTR},     --  const void *shmaddr
-                               C_INT)       -- int
-        xerrno = define_c_var(lib, "errno")
+        x_shmctl = define_c_func(lib,"shmctl",{C_INT,   --  int shmid
+                                               C_INT,   --  int cmd
+                                               C_PTR},  --  struct shmid_ds *buf
+                                              C_INT)    -- int
+        x_shmget = define_c_func(lib,"shmget",{C_INT,   --  key_t key
+                                               C_UINT,  --  size_t size
+                                               C_INT},  --  int shmflg
+                                              C_INT)    -- int
+        x_shmat = define_c_func(lib,"shmat",{C_INT,     --  int shmid
+                                             C_PTR,     --  const void *shmaddr
+                                             C_INT},    --  int shmflg
+                                            C_PTR)      -- void *
+        x_shmdt = define_c_func(lib,"shmdt",{C_PTR},    --  const void *shmaddr
+                                            C_INT)      -- int
+        x_errno = define_c_var(lib,"errno")
 
     elsif platform()=WINDOWS then
 
@@ -161,36 +156,29 @@ constant EEXIST       = 17      -- File exists
 --#define ERANGE        34      /* Math result not representable */
 
 function sm_error(integer default_error)    -- (Linux only)
-atom error = peek4s(xerrno)
-    if error=ENOMEM then
-        return SM_MEM_FAIL
-    elsif error=EEXIST then
-        return SM_CREATE_EXIST
-    end if
-    return default_error
+    atom error = peek4s(x_errno)
+    return iff(error=ENOMEM?SM_MEM_FAIL:
+           iff(error=EEXIST?SM_CREATE_EXIST
+                           :default_error))
 end function
 
 function getAttached(atom shmid)            -- (Linux only)
-atom pshmid_ds, ctlres
-integer shm_nattch  -- No. of current attaches in struct shmid_ds (result)
-    pshmid_ds = allocate(80)    --DEV size??
-    mem_set(pshmid_ds, 0, 80)
-    ctlres = c_func(xshmctl, {shmid,IPC_STAT,pshmid_ds})
+--integer shm_nattch    -- No. of current attaches in struct shmid_ds (result)
+    atom pshmid_ds = allocate(80)   --DEV size??
+    mem_set(pshmid_ds,0,80)
+    atom ctlres = c_func(x_shmctl,{shmid,IPC_STAT,pshmid_ds})
     if ctlres!=0 then return sm_error(SM_STAT_FAIL) end if
 --DEV this wants testing on 64-bit lnx!
-    shm_nattch = peek(pshmid_ds+72)+peek(pshmid_ds+73)*#100
+    integer shm_nattch = peek(pshmid_ds+72)+peek(pshmid_ds+73)*#100
     free(pshmid_ds)
     return shm_nattch
 end function
 
 function getHash(sequence strHash)          -- (Linux only)
-sequence str, lrc
-atom hash
-integer modulo
-    hash = 0
-    modulo = 0
-    lrc = repeat(0, 8)
-    str = "Linux MemShare"
+    atom hash = 0
+    integer modulo = 0
+    sequence lrc = repeat(0, 8)
+    string str = "Linux MemShare"
     if length(strHash)>length(str) then
         for i=1 to floor(length(strHash)/length(str)) do
             str &= "Linux MemShare"
@@ -201,8 +189,8 @@ integer modulo
         modulo += strHash[i]
         lrc = sq_add(lrc,int_to_bits(strHash[i], 8))
     end for
-    hash = and_bits(hash, #7FFF)*#10000
-    hash += remainder(modulo, 256)*#100
+    hash = and_bits(hash,#7FFF)*#10000
+    hash += remainder(modulo,256)*#100
     hash += bits_to_int(lrc)
     return hash
 end function
@@ -216,55 +204,46 @@ constant ERROR_ALREADY_EXISTS = 183
 -------------------------------------------------
 
 global function sm_create(string name, integer nbytes)
-atom szlPointer,
-     key, shmsize, shmflg, shmid,   -- (Linux only)
-     wHandle, lasterror             -- (Windows only)
 
     if lib=-1 then ipc_init() end if
-    integer k = find(name, smNames)
+    integer k = find(name,smNames)
     if k!=0 then
         return smPointers[k]
     end if
+    atom szlPointer, pHandle
     if platform()=LINUX then
-        key = getHash(name)
-        shmsize = nbytes
-        shmflg = IPC_CREAT+IPC_EXCL+RWRWRW
-        shmid = c_func(xshmget, {key,shmsize,shmflg}) -- get id
+        atom key = getHash(name),
+         shmsize = nbytes,
+          shmflg = IPC_CREAT+IPC_EXCL+RWRWRW,
+           shmid = c_func(x_shmget,{key,shmsize,shmflg}) -- get id
         if shmid= -1 then return sm_error(SM_CREATE_FAIL) end if
-
         shmflg = 0  -- (not SMH_RDONLY)
-        szlPointer = c_func(xshmat, {shmid,NULL,shmflg})    -- attach
-        if szlPointer= -1 then return sm_error(SM_CREATE_FAIL) end if
-
-        smHandles = append(smHandles,shmid)
+        szlPointer = c_func(x_shmat,{shmid,NULL,shmflg})    -- attach
+        if szlPointer=-1 then return sm_error(SM_CREATE_FAIL) end if
+        pHandle = shmid
     elsif platform()=WINDOWS then
-        wHandle = c_func(xCreateFileMapping, {-1,               -- hFile
-                                              NULL,             -- lpSecurityAttributes
-                                              PAGE_READWRITE,   -- flProtect
-                                              0,                -- dwMaximumSizeHigh
-                                              nbytes,           -- dwMaximumSizeLow
-                                              name})            -- lpName
-        if wHandle!=NULL then
-            szlPointer = c_func(xMapViewOfFile,{wHandle,        -- hFileMappingObject
+        pHandle = c_func(xCreateFileMapping,{-1,                -- hFile
+                                             NULL,              -- lpSecurityAttributes
+                                             PAGE_READWRITE,    -- flProtect
+                                             0,                 -- dwMaximumSizeHigh
+                                             nbytes,            -- dwMaximumSizeLow
+                                             name})             -- lpName
+        if pHandle!=NULL then
+            szlPointer = c_func(xMapViewOfFile,{pHandle,        -- hFileMappingObject
                                                 FILE_MAP_WRITE, -- dwDesiredAccess
                                                 0,              -- dwFileOffsetHigh
                                                 0,              -- dwFileOffsetLow
                                                 0})             -- dwNumberOfBytesToMap
         end if
-        if wHandle=NULL
+        if pHandle=NULL
         or szlPointer=NULL then
-            lasterror = c_func(xGetLastError, {})
-            if wHandle!=NULL then
-                {} = c_func(xCloseHandle, {wHandle})
-            end if
-            if lasterror=ERROR_ALREADY_EXISTS then
-                return SM_CREATE_EXIST
-            end if
-            return SM_CREATE_FAIL
+            bool bExists = c_func(xGetLastError,{})=ERROR_ALREADY_EXISTS
+            if pHandle!=NULL then {} = c_func(xCloseHandle,{pHandle}) end if
+            return iff(bExists?SM_CREATE_EXIST:SM_CREATE_FAIL)
         end if
-        smHandles = append(smHandles,wHandle)
     end if
     smNames = append(smNames,name)
+    smHandles = append(smHandles,pHandle)
     smPointers = append(smPointers,szlPointer)
     return szlPointer
 end function
@@ -272,46 +251,41 @@ end function
 -------------------------------------------------
 
 global function sm_open(string name)
-atom szlPointer,
-     key, shmid, shmsize, shmflg,   -- (Linux only)
-     wHandle                    -- (Windows only)
-
+    atom szlPointer, pHandle
     if lib=-1 then ipc_init() end if
-    integer k = find(name, smNames)
+    integer k = find(name,smNames)
     if k!=0 then
         return smPointers[k]
     end if
     if platform()=LINUX then
-        key = getHash(name)
-        shmsize = 0 -- (not needed w/o IPC_CREAT)
-        shmflg = 0 -- (not IPC_CREAT)
-        shmid = c_func(xshmget, {key,shmsize,shmflg}) -- get id
+        atom key = getHash(name),
+         shmsize = 0, -- (not needed w/o IPC_CREAT)
+          shmflg = 0, -- (not IPC_CREAT)
+           shmid = c_func(x_shmget,{key,shmsize,shmflg}) -- get id
         if shmid= -1 then return sm_error(SM_OPEN_FAIL) end if
 
         shmflg = 0 -- (not SMH_RDONLY)
-        szlPointer = c_func(xshmat, {shmid,NULL,shmflg}) -- attach
+        szlPointer = c_func(x_shmat,{shmid,NULL,shmflg}) -- attach
         if szlPointer= -1 then return sm_error(SM_OPEN_FAIL) end if
-
-        smHandles = append(smHandles,shmid)
+        pHandle = shmid
     elsif platform()=WINDOWS then
-        wHandle = c_func(xOpenFileMapping,{FILE_MAP_WRITE,  -- dwDesiredAccess
+        pHandle = c_func(xOpenFileMapping,{FILE_MAP_WRITE,  -- dwDesiredAccess
                                            False,           -- bInheritHandle
                                            name})           -- lpName
-        if wHandle=NULL then return SM_OPEN_FAIL end if
+        if pHandle=NULL then return SM_OPEN_FAIL end if
 
-        szlPointer = c_func(xMapViewOfFile,{wHandle,        -- hFileMappingObject
+        szlPointer = c_func(xMapViewOfFile,{pHandle,        -- hFileMappingObject
                                             FILE_MAP_WRITE, -- dwDesiredAccess
                                             0,              -- dwFileOffsetHigh
                                             0,              -- dwFileOffsetLow
                                             0})             -- dwNumberOfBytesToMap
         if szlPointer=NULL then
-            {} = c_func(xCloseHandle, {wHandle})
+            {} = c_func(xCloseHandle, {pHandle})
             return SM_OPEN_FAIL
         end if
-
-        smHandles = append(smHandles,wHandle)
     end if
     smNames = append(smNames,name)
+    smHandles = append(smHandles,pHandle)
     smPointers = append(smPointers,szlPointer)
     return szlPointer
 end function
@@ -319,24 +293,18 @@ end function
 -------------------------------------------------
 
 global procedure sm_close(object id)
-atom ack, shmaddr, shmid
-integer k
-    if lib=-1 then ipc_init() end if
-    if string(id) then
-        k = find(id, smNames)
-    else
-        k = find(id, smPointers)
-    end if
+--  if lib=-1 then ipc_init() end if
+    integer k = find(id,iff(string(id)?smNames:smPointers))
     if k then
-        shmaddr = smPointers[k]
-        shmid = smHandles[k]
+        atom shmaddr = smPointers[k],
+               shmid = smHandles[k], ack
         if platform()=LINUX then
-            ack = c_func(xshmdt, {shmaddr}) -- detach
+            ack = c_func(x_shmdt,{shmaddr}) -- detach
             if ack!=0 then ?9/0 end if
             ack = getAttached(shmid)
             --?{"sm_close",ack} -- (useful when testing)
             if ack=0 then
-                ack = c_func(xshmctl, {shmid,IPC_RMID,NULL})
+                ack = c_func(x_shmctl,{shmid,IPC_RMID,NULL})
                 if ack!=0 then ?9/0 end if
             end if
         elsif platform()=WINDOWS then
@@ -354,12 +322,14 @@ end procedure
 -------------------------------------------------
 
 global function sm_alloc_lpsz(string name, sequence s)
-atom lPointer
-    if lib=-1 then ipc_init() end if
-    lPointer = sm_create(name, length(s)+1)
+    integer l = length(s)
+    bool bAddNull = (l=0 or s[$]!='\0')
+    atom lPointer = sm_create(name,l+bAddNull)
     if lPointer>0 then
-        poke(lPointer, s)
-        poke(lPointer+length(s), 0)
+        poke(lPointer,s)
+        if bAddNull then
+            poke(lPointer+l,0)
+        end if
     end if
     return lPointer
 end function

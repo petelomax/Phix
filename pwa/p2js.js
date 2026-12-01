@@ -44,7 +44,28 @@ const NULL = 0,     // nb !=null, see docs
       EULER = Math.E,
       INVLN10 = 0.43429448190325182765,
 //    INVLN10 = 1/Math.LN10,    // NO!!
+      C_BYTE = 0x01000001,
+      C_CHAR = C_BYTE,
+      C_UCHAR = 0x02000001,
+      C_UBYTE = C_UCHAR,
+      C_SHORT = 0x01000002,
+      C_WORD = C_SHORT,
+      C_USHORT = 0x02000002,
+      C_INT = 0x01000004,
+      C_BOOL = C_INT,
+      C_UINT = 0x02000004,
+      C_DWORD = C_UINT,
+      C_INT64 = 0x01000008,
+      C_QWORD = 0x02000008,
+      C_LONG = C_INT,
+      C_ULONG = C_UINT,
+      C_PTR = C_UINT,
+      C_POINTER = C_PTR,
+      C_HANDLE = C_PTR,
+      C_HWND = C_PTR,
+      C_FLOAT = 0x03000004,
       C_DOUBLE = 0x03000008,
+      C_DBL = C_DOUBLE,
       D_NAME = 1,
       D_ATTRIBUTES = 2,
       D_SIZE = 3,
@@ -1707,6 +1728,15 @@ function even(/*atom*/ a) {
 function odd(/*atom*/ a) {
     return a & 1;
 } odd.$sig="FN";
+
+function sign(/*atom*/ a) {
+    if (a>0) {
+        a = +1;
+    } else if (a<0) {
+        a = -1;
+    }
+    return a;
+} sign.$sig="FN";
 
 function free_console() {
 } free_console.$sig="P";

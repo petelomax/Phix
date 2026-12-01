@@ -19,6 +19,7 @@ a = equal((equal(1,$conCat(2, 3))),4); // 0
 let /*sequence*/ A = $conCat((1===2), (3===4)); // "\0\0"
 let [,/*string*/ s,/*integer*/ i] = $subse(s,i);
 let /*sequence*/ s123 = ["sequence",1, 2, 3];
+
 function multitext_valuechanged_cb(/*Ihandle*/ /*multitext*/anon1) {
 //DEV update syntax colouring... (on a timer?)
     return IUP_DEFAULT;

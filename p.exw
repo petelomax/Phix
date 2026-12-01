@@ -922,7 +922,7 @@ integer pfn, pwfn
 --/**/atom R
 sequence cl
 sequence verinfo
-
+bool bShowLogo = true
 --trace(1)
 
     cl = command_line()
@@ -942,8 +942,9 @@ while 1 do  -- 17/8
 --              abort(0)
 --          end if
 --      end if
-        -- version number is major.minor.bugfix
-        puts(1,ascii_name)
+        if bShowLogo then
+            puts(1,ascii_name)
+        end if
         puts(1,"\nPhix hybrid interpreter/compiler\n\n")
 --      puts(1,"as modified by <insert your name here>\n")
 --DEV we should do some #ilasm here to obtain correct version/build no,
@@ -953,6 +954,7 @@ while 1 do  -- 17/8
         verinfo = append(verinfo,iff(platform()=WINDOWS?"Windows":"Linux"))
 --      verinfo = version()&{machine_bits(),iff(platform()=WINDOWS?"Windows":"Linux")}  -- (also equivalent)
         verinfo = append(verinfo,date()[DT_YEAR])
+        -- version number is major.minor.bugfix
         printf(1,"Version %d.%d.%d (%d bit %s) Copyright Pete Lomax 2006..%d\n\n",verinfo)
 
         default_commandline = ""
@@ -1001,6 +1003,7 @@ while 1 do  -- 17/8
 --          if not equal(x0,"?\n") then exit end if
             if not equal(x0,"?") then exit end if
             show_cmd_help()
+            bShowLogo = false
         end while
 --trace(1)
 --      if atom(x0) then abort(0) end if
@@ -1164,6 +1167,7 @@ while 1 do  -- 17/8
                         elsif xk='h'
                            or xk='?' then
                             show_cmd_help()
+                            bShowLogo = false
                             x = x[3..lenx]
                             lenx = length(x)
                         elsif xk='l' then
@@ -1208,6 +1212,7 @@ while 1 do  -- 17/8
                     exit
                 elsif xk='?' then
                     show_cmd_help()
+                    bShowLogo = false
                     x = x[2..lenx]
                     lenx = length(x)
                 end if
@@ -1226,6 +1231,7 @@ while 1 do  -- 17/8
         if lenx<1 then exit end if
         if x[1]='?' then
             show_cmd_help()
+            bShowLogo = false
             lencl = 0
         end if
 --      if x[1]!='-' then exit end if
@@ -1305,11 +1311,13 @@ while 1 do  -- 17/8
            or x="-help"
            or x="?" then
             show_cmd_help()
+            bShowLogo = false
         elsif x="v"
            or x="version"
            or x="-v"
            or x="-version" then
             printf(1,"%s\n",phixverstr)
+            maybe_any_key()
             abort(0)
         elsif equal(x,"lint") then
             lint = 1

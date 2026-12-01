@@ -90,7 +90,8 @@
 --      dq return address           [rbp+56] (0 means callback)
 --
 
---without debug
+without debug
+--with debug
 
 include builtins\VM\pFEH.e
 include builtins\VM\pHeap.e     -- :%pDealloc, :%pGetPool

@@ -1,0 +1,517 @@
+--
+-- CalmoSoft_Ring.exw
+--
+include theGUI.e
+
+--constant bFingeringStyle = false
+constant bFingeringStyle = true
+
+constant vertex_shader = `
+#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uModel;
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform vec3 uLightPosWorld;
+uniform vec3 uColor;
+uniform int uUseLighting;
+out vec3 vColor;
+
+void main() {
+    vec4 worldPos = uModel * vec4(aPos, 1.0);
+    if (uUseLighting == 1) {
+        vec3 normalWorld = normalize(mat3(uModel) * aNormal);
+        vec3 lightDir = normalize(uLightPosWorld - worldPos.xyz);
+        float diff = max(dot(normalWorld, lightDir), 0.0);
+        // Classic OpenGL GL_LIGHT0 style ambient + diffuse + subtle specular sheen
+        vec3 viewDir = normalize(-worldPos.xyz);
+        vec3 halfDir = normalize(lightDir + viewDir);
+        float spec = pow(max(dot(normalWorld, halfDir), 0.0), 32.0) * 0.35;
+        vColor = uColor * (0.25 + 0.80 * diff) + vec3(spec);
+    } else {
+        vColor = uColor;
+    }
+    gl_Position = uProjection * uView * worldPos;
+}`
+
+constant fragment_shader = `
+#version 300 es
+precision mediump float;
+in vec3 vColor;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(vColor, 1.0);
+}`
+
+function compile_shader(string shader_source, integer stype)
+    if not begins(`#version`, shader_source, " \t\r\n") then
+        shader_source = "#version 100\n" & shader_source
+    end if
+    integer shader = glCreateShader(stype)
+    glShaderSource(shader, shader_source)
+    glCompileShader(shader)
+    return shader
+end function
+
+constant innerBandRadius = 1.05,
+         outerBandRadius = 1.25,
+         bandHeight      = 0.55
+
+function buildWeddingBand(atom rIn, rOut, height, integer segments)
+    sequence verts = {}, indices = {}
+    atom halfH = height / 2.0
+    integer vCount = 0
+
+    -- Helper to add a quad ring strip with explicit face normals
+    for i = 0 to segments - 1 do
+        atom a0 = 2.0 * PI * i / segments,
+             a1 = 2.0 * PI * (i + 1) / segments,
+             c0 = cos(a0), s0 = sin(a0),
+             c1 = cos(a1), s1 = sin(a1)
+
+        -- 1. Outer cylindrical wall (normal points radially outward)
+        verts &= {
+            rOut*c0, -halfH, rOut*s0,   c0, 0, s0,
+            rOut*c1, -halfH, rOut*s1,   c1, 0, s1,
+            rOut*c1,  halfH, rOut*s1,   c1, 0, s1,
+            rOut*c0,  halfH, rOut*s0,   c0, 0, s0
+        }
+        indices &= {vCount, vCount+1, vCount+2, vCount, vCount+2, vCount+3}
+        vCount += 4
+
+        -- 2. Inner cylindrical wall (normal points radially inward toward center)
+        verts &= {
+            rIn*c0, -halfH, rIn*s0,    -c0, 0, -s0,
+            rIn*c0,  halfH, rIn*s0,    -c0, 0, -s0,
+            rIn*c1,  halfH, rIn*s1,    -c1, 0, -s1,
+            rIn*c1, -halfH, rIn*s1,    -c1, 0, -s1
+        }
+        indices &= {vCount, vCount+1, vCount+2, vCount, vCount+2, vCount+3}
+        vCount += 4
+
+        -- 3. Top flat rim (normal points +Y)
+        verts &= {
+            rIn*c0,  halfH, rIn*s0,     0, 1, 0,
+            rOut*c0, halfH, rOut*s0,    0, 1, 0,
+            rOut*c1, halfH, rOut*s1,    0, 1, 0,
+            rIn*c1,  halfH, rIn*s1,     0, 1, 0
+        }
+        indices &= {vCount, vCount+1, vCount+2, vCount, vCount+2, vCount+3}
+        vCount += 4
+
+        -- 4. Bottom flat rim (normal points -Y)
+        verts &= {
+            rIn*c0,  -halfH, rIn*s0,    0, -1, 0,
+            rIn*c1,  -halfH, rIn*s1,    0, -1, 0,
+            rOut*c1, -halfH, rOut*s1,   0, -1, 0,
+            rOut*c0, -halfH, rOut*s0,   0, -1, 0
+        }
+        indices &= {vCount, vCount+1, vCount+2, vCount, vCount+2, vCount+3}
+        vCount += 4
+    end for
+
+    return {verts, indices}
+end function
+
+/* ==================================================================
+   Torus Geometry (matches glutSolidTorus orientation in XY plane)
+   ================================================================== */
+constant innerRadius = 0.35,
+         outerRadius = 1.20
+
+function buildTorus(atom rInner, rOuter, integer nsides, rings)
+    sequence verts = {}, indices = {}
+    atom ringFactor = 2.0*PI/rings,
+         sideFactor = 2.0*PI/nsides
+
+    for i=0 to rings do
+        atom u = i*ringFactor, cu = cos(u), su = sin(u)
+        for j=0 to nsides do
+            atom v = j*sideFactor,
+                 cv = cos(v), sv = sin(v),
+                 r = rOuter+rInner*cv,
+
+                 x = r*cu,
+                 y = r*su,
+                 z = rInner*sv,
+
+                 nx = cv*cu,
+                 ny = cv*su,
+                 nz = sv
+
+            verts &= {x, y, z, nx, ny, nz}
+        end for
+    end for
+
+    integer stride = nsides+1
+    for i=0 to rings-1 do
+        for j=0 to nsides-1 do
+            integer p0 = i*stride+j,
+                    p1 = (i+1)*stride+j,
+                    p2 = (i+1)*stride+(j+1),
+                    p3 = i*stride+(j+1)
+            indices &= {p0, p1, p2, p0, p2, p3}
+        end for
+    end for
+
+    return {verts, indices}
+end function
+
+/* ==================================================================
+   Hershey/GLUT-style Stroke Font Data for "CalmoSoft Ring"
+   Format per glyph: {advance_width, { {x1,y1, x2,y2, ...}, ... }}
+   Baseline is y = 0, cap height ~ 100 (matches GLUT_STROKE_ROMAN)
+   ================================================================== */
+constant FONT_GLYPHS = {
+    {' ', {48, {}}},
+    {'C', {72, {{66,76, 60,88, 48,96, 36,96, 20,88, 12,76, 8,60, 
+                  8,36, 12,20, 20,8,  36,0,  48,0,  60,8, 66,20}}}},
+    {'a', {58, {{48,64, 48,0}, {48,52, 40,60, 32,64, 20,64, 12,60, 6,52, 4,38, 
+                                 4,26,  6,12, 12,4,  20,0,  32,0, 40,4, 48,12}}}},
+    {'l', {26, {{13,96, 13,0}}}},
+    {'m', {86, {{8,64, 8,0}, { 8,48, 18,60, 26,64, 36,64, 44,58, 46,48, 46,0},
+                             {46,48, 56,60, 64,64, 74,64, 82,58, 84,48, 84,0}}}},
+    {'o', {58, {{26,64, 16,60, 8,50, 4,36, 4,28, 8,14, 16,4, 26,0, 34,0, 44,4, 
+                              52,14, 56,28, 56,36, 52,50, 44,60, 34,64, 26,64}}}},
+    {'S', {68, {{62,82, 54,92, 40,96, 26,96, 12,92, 6,82, 6,72, 10,64, 16,58, 24,54, 
+                 46,46, 54,42, 60,36, 64,26, 64,14, 54,4, 40,0, 26,0,  12,4,   4,14}}}},
+    {'f', {38, {{34,96, 26,96, 18,92, 16,80, 16,0}, {4,64, 30,64}}}},
+    {'t', {36, {{16,90, 16,16, 20,4, 28,0, 34,0}, {4,64, 30,64}}}},
+    {'R', {72, {{10,0, 10,96, 44,96, 56,92, 62,86, 66,76, 66,66, 62,56, 56,50, 44,46, 10,46},
+                                                                              {38,46, 66,0}}}},
+    {'i', {26, {{13,86, 13,82}, {13,64, 13,0}}}},
+    {'n', {58, {{8,64, 8,0}, {8,48, 20,60, 28,64, 40,64, 48,58, 50,48, 50,0}}}},
+    {'g', {58, {{48,64, 48,-10, 44,-22, 38,-28, 28,-32, 16,-32, 8,-26}, 
+                {48,52, 40,60, 32,64, 20,64, 12,60, 6,52, 4,38, 4,26, 6,12, 12,4, 20,0, 32,0, 40,4, 48,12}}}}
+                       }
+
+function getGlyph(integer ch)
+    for i=1 to length(FONT_GLYPHS) do
+        if FONT_GLYPHS[i][1]=ch then
+            return FONT_GLYPHS[i][2]
+        end if
+    end for
+    return {48, {}}
+end function
+
+-- Builds thick quad triangles in XY plane for a single character's strokes
+function buildCharMesh(integer ch, atom halfThickness)
+    sequence strokes = getGlyph(ch)[2], verts = {}, indices = {}
+    integer vCount = 0
+    for pts in strokes do
+        integer nPts = floor(length(pts)/2)
+        for p=1 to nPts-1 do
+            atom x1 = pts[p*2-1], y1 = pts[p*2],
+                 x2 = pts[p*2+1], y2 = pts[p*2+2],
+                 dx = x2-x1, dy = y2-y1,
+                 len = sqrt(dx*dx+dy*dy)
+            if len>0.0001 then
+                -- Unit normal perpendicular to segment in XY plane
+                atom nx = -dy/len*halfThickness,
+                     ny =  dx/len*halfThickness,
+                    -- Extend endpoints slightly for clean miter/join overlap
+                     ex = dx/len*(halfThickness*0.45),
+                     ey = dy/len*(halfThickness*0.45)
+
+                verts &= {
+                          x1-ex+nx, y1-ey+ny, 0,    0, 0, 1,
+                          x1-ex-nx, y1-ey-ny, 0,    0, 0, 1,
+                          x2+ex-nx, y2+ey-ny, 0,    0, 0, 1,
+                          x2+ex+nx, y2+ey+ny, 0,    0, 0, 1
+                         }
+                indices &= {vCount, vCount+1, vCount+2, 
+                            vCount, vCount+2, vCount+3}
+                vCount += 4
+            end if
+        end for
+    end for
+    return {verts, indices}
+end function
+
+/* ==================================================================
+   OpenGL State & VAO Setup
+   ================================================================== */
+integer program, modelLoc, viewLoc, projLoc, lightLoc, colorLoc, useLightLoc,
+        torusVao, torusIndexCount
+sequence charVaos = {} -- {char, width, vaoTop, countTop, vaoBottom, countBottom}
+bool initialized = false
+constant F6 = 6*Float32Array_BYTES_PER_ELEMENT,
+         F3 = 3*Float32Array_BYTES_PER_ELEMENT
+
+procedure initGL(gdx canvas)
+    initialized = true
+    glMakeCurrent(canvas)
+
+    program = glCreateProgram()
+    glAttachShader(program, compile_shader(vertex_shader, GL_VERTEX_SHADER))
+    glAttachShader(program, compile_shader(fragment_shader, GL_FRAGMENT_SHADER))
+    glLinkProgram(program)
+    glUseProgram(program)
+
+    modelLoc    = glGetUniformLocation(program, `uModel`)
+    viewLoc     = glGetUniformLocation(program, `uView`)
+    projLoc     = glGetUniformLocation(program, `uProjection`)
+    lightLoc    = glGetUniformLocation(program, `uLightPosWorld`)
+    colorLoc    = glGetUniformLocation(program, `uColor`)
+    useLightLoc = glGetUniformLocation(program, `uUseLighting`)
+
+    integer posLoc  = glGetAttribLocation(program, `aPos`),
+            normLoc = glGetAttribLocation(program, `aNormal`)
+
+    -- 1. Upload Torus Mesh
+    sequence {tVerts,tIdx} = iff(bFingeringStyle?buildWeddingBand(innerBandRadius, outerBandRadius, bandHeight, 96)
+                                                :buildTorus(innerRadius, outerRadius, 48, 96))
+    torusIndexCount = length(tIdx)
+
+    integer tVbo = glCreateBuffer(), tIbo = glCreateBuffer()
+    glBindBuffer(GL_ARRAY_BUFFER, tVbo)
+    glBufferData(GL_ARRAY_BUFFER, glFloat32Array(tVerts, true), GL_STATIC_DRAW)
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tIbo)
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, glUint16Array(tIdx, true), GL_STATIC_DRAW)
+
+    torusVao = glCreateVertexArray()
+    glBindVertexArray(torusVao)
+    glBindBuffer(GL_ARRAY_BUFFER, tVbo)
+    glEnableVertexAttribArray(posLoc)
+    glVertexAttribPointer(posLoc, 3, GL_FLOAT, false, F6, 0)
+    glEnableVertexAttribArray(normLoc)
+    glVertexAttribPointer(normLoc, 3, GL_FLOAT, false, F6, F3)
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tIbo)
+    glBindVertexArray(null)
+
+    -- 2. Upload Character Meshes for both engraving thicknesses (3.0 and 3.4)
+    for c in "CalmoSoft Ring" do
+        integer w = getGlyph(c)[1]
+
+        -- Layer 0 (gold highlight, line width ~ 3.0 -> half-width ~ 2.4 in glyph units)
+        sequence m0 = buildCharMesh(c,2.3)
+        integer vao0 = 0, cnt0 = length(m0[2])
+        if cnt0>0 then
+            integer vbo0 = glCreateBuffer(), ibo0 = glCreateBuffer()
+            glBindBuffer(GL_ARRAY_BUFFER, vbo0)
+            glBufferData(GL_ARRAY_BUFFER, glFloat32Array(m0[1], true), GL_STATIC_DRAW)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo0)
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, glUint16Array(m0[2], true), GL_STATIC_DRAW)
+            vao0 = glCreateVertexArray()
+            glBindVertexArray(vao0)
+            glBindBuffer(GL_ARRAY_BUFFER, vbo0)
+            glEnableVertexAttribArray(posLoc)
+            glVertexAttribPointer(posLoc, 3, GL_FLOAT, false, F6, 0)
+            glEnableVertexAttribArray(normLoc)
+            glVertexAttribPointer(normLoc, 3, GL_FLOAT, false, F6, F3)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo0)
+            glBindVertexArray(null)
+        end if
+
+        -- Layer 1 (dark recessed shadow, line width ~ 3.4 -> half-width ~ 2.9 in glyph units)
+        sequence m1 = buildCharMesh(c,2.9)
+        integer vao1 = 0, cnt1 = length(m1[2])
+        if cnt1>0 then
+            integer vbo1 = glCreateBuffer(), ibo1 = glCreateBuffer()
+            glBindBuffer(GL_ARRAY_BUFFER, vbo1)
+            glBufferData(GL_ARRAY_BUFFER, glFloat32Array(m1[1], true), GL_STATIC_DRAW)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo1)
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, glUint16Array(m1[2], true), GL_STATIC_DRAW)
+            vao1 = glCreateVertexArray()
+            glBindVertexArray(vao1)
+            glBindBuffer(GL_ARRAY_BUFFER, vbo1)
+            glEnableVertexAttribArray(posLoc)
+            glVertexAttribPointer(posLoc, 3, GL_FLOAT, false, F6, 0)
+            glEnableVertexAttribArray(normLoc)
+            glVertexAttribPointer(normLoc, 3, GL_FLOAT, false, F6, F3)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo1)
+            glBindVertexArray(null)
+        end if
+        charVaos = append(charVaos, {c, w, vao0, cnt0, vao1, cnt1})
+    end for
+end procedure
+
+function findCharEntry(integer c)
+    for i=1 to length(charVaos) do
+        if charVaos[i][1]=c then
+            return charVaos[i]
+        end if
+    end for
+    return {' ', 48, 0, 0, 0, 0}
+end function
+
+procedure drawInnerText(string text, atom rIn, atom centerAngleDeg, sequence baseModel)
+    glUniform1i(useLightLoc, 0)
+
+    atom scale = 0.0024
+    integer letterSpacing = 22
+
+    integer len = length(text)
+    sequence charWidths = repeat(0, len)
+    integer totalWidth = 0
+    for i = 1 to len do
+        integer w = findCharEntry(text[i])[2]
+        charWidths[i] = w
+        totalWidth += w + letterSpacing
+    end for
+
+    atom totalArcLen = totalWidth*scale,
+         totalAngleDeg = (totalArcLen/rIn)*180/PI,
+         radius = rIn-0.009
+    glUniform3f(colorLoc, 0.28, 0.20, 0.04) -- dark bronze groove
+    integer currentCursor = 0
+    for i=1 to len do
+        sequence e = findCharEntry(text[i])
+        integer w = charWidths[i]
+        atom charCenter = currentCursor + w/2,
+             charOffsetDeg = ((charCenter*scale)/rIn)*180/PI,
+             baseCharAngle = centerAngleDeg + totalAngleDeg/2 - charOffsetDeg
+        sequence m = baseModel
+        m = m4_yRotate(m, baseCharAngle*PI/180)
+        m = m4_translate(m, {0, 0, -radius})
+        m = m4_scale(m, {scale, scale, scale})
+        m = m4_translate(m, {-(w/2), -35, 0})
+
+        integer vao = e[5],
+                cnt = e[6]
+        if vao!=0 and cnt>0 then
+            glUniformMatrix4fv(modelLoc, false, m)
+            glBindVertexArray(vao)
+            glDrawElements(GL_TRIANGLES, cnt, GL_UNSIGNED_SHORT, 0)
+        end if
+
+        currentCursor += w + letterSpacing
+    end for
+
+    glBindVertexArray(null)
+    glUniform1i(useLightLoc, 1)
+end procedure
+
+/* ==================================================================
+Engraved Text Rendering (Direct Matrix Port of C drawText)
+side: 1 = front, -1 = back
+pos:  1 = bottom (180 deg), -1 = top (0 deg)
+================================================================== */
+procedure drawText(string text, atom ringRadius, integer side, integer pos, sequence baseModel)
+    glUniform1i(useLightLoc, 0)
+    atom scale = 0.0022,
+         crossSectionAngle = -115.0*side,
+         radCross = crossSectionAngle*PI/180.0,
+         actualArcRadius = ringRadius+innerRadius*cos(radCross),
+         baseTubeDist = innerRadius+0.018
+    integer letterSpacing = 22,
+            len = length(text),
+            totalWidth = 0
+    sequence charWidths = repeat(0, len)
+    for i=1 to len do
+        integer w = findCharEntry(text[i])[2]
+        charWidths[i] = w
+        totalWidth += w+letterSpacing
+    end for
+    atom totalArcLen = totalWidth*scale,
+         totalAngle = totalArcLen/actualArcRadius*180.0/PI
+    -- 2 layers for realistic engraving effect:
+    -- 
+    sequence layers = {{baseTubeDist-0.002, 1.00, 0.94, 0.65, 1, -0.4*side},
+                       {baseTubeDist+0.002, 0.12, 0.07, 0.01, 2,  0.0}}
+    for layer=1 to 2 do
+        atom {distFromTubeCenter, r, g, b, layerIdx, angleOffset} = layers[layer]
+        glUniform3f(colorLoc, r, g, b)
+        integer currentCursor = 0
+        for i=1 to len do
+            sequence e = findCharEntry(text[i])
+            integer w = charWidths[i]
+            atom charCenter = currentCursor+(w/2.0),
+                 charOffsetAngle = charCenter*scale/actualArcRadius*180.0/PI,
+                 charAngle = side*((totalAngle/2.0)-charOffsetAngle)+angleOffset
+            charAngle = iff(pos=1?180+charAngle:-charAngle)
+            sequence m = baseModel
+            -- 1. Rotate along the ring's arc.
+            m = m4_zRotate(m, charAngle*PI/180.0)
+            -- 2. Move to the centerline of the ring's tube.
+            m = m4_translate(m, {0.0, ringRadius, 0.0})
+            -- 3. Rotate onto the front or back curvature of the ring.
+            m = m4_xRotate(m, crossSectionAngle*PI/180.0)
+            -- 4. Lift onto the metal surface.
+            m = m4_translate(m, {0.0, distFromTubeCenter, 0.0})
+            -- 5. Align the text plane flat against the surface.
+            m = m4_xRotate(m, -90.0*PI/180.0)
+            -- 5b. Flip text orientation so it always reads upright.
+            if (side= -1 and pos=1) or (side=1 and pos= -1) then
+                m = m4_zRotate(m, 180.0*PI/180.0)
+            end if
+            -- 6. Normal scaling.
+            m = m4_scale(m, {scale, scale, scale})
+            -- Center the character based on its own width and height.
+            m = m4_translate(m, {-(w/2.0), -45.0, 0.0})
+            integer ldx = 1+layerIdx*2,
+                    {vao,cnt} = e[ldx..ldx+1]
+            if vao!=0 and cnt>0 then
+                glUniformMatrix4fv(modelLoc, false, m)
+                glBindVertexArray(vao)
+                glDrawElements(GL_TRIANGLES, cnt, GL_UNSIGNED_SHORT, 0)
+            end if
+            currentCursor += w+letterSpacing
+        end for
+    end for
+    glBindVertexArray(null)
+    glUniform1i(useLightLoc, 1)
+end procedure
+
+/* ==================================================================
+Main Display & Animation Loop
+================================================================== */
+atom angle = 0.0
+
+procedure redraw(gdx canvas, integer w, h)
+    if not initialized then initGL(canvas) end if
+    if h=0 then h = 1 end if
+    glViewport(0, 0, w, h)
+    -- Deep dark background for maximum contrast.
+    glClearColor(0.07, 0.08, 0.11, 1.0)
+    glClear(GL_COLOR_BUFFER_BIT || GL_DEPTH_BUFFER_BIT)
+    glEnable(GL_DEPTH_TEST)
+    glDisable(GL_CULL_FACE)
+    atom aspect = w/h
+    sequence projection = m4_perspective(45.0*PI/180.0, aspect, 0.1, 100.0),
+             view = m4_identity(),
+             model = m4_identity()
+    atom {v,a} = iff(bFingeringStyle?{-4,26}:{-4.4,18})
+    model = m4_translate(model, {0.0, 0.0, v})
+    model = m4_xRotate(model, a*PI/180.0)
+    model = m4_yRotate(model, angle*PI/180.0)
+    glUseProgram(program)
+    glUniformMatrix4fv(projLoc, false, projection)
+    glUniformMatrix4fv(viewLoc, false, view)
+    glUniform3f(lightLoc, 2.0, 3.0, 6.0)
+    -- Render the golden ring.
+    glUniform1i(useLightLoc, 1)
+    glUniform3f(colorLoc, 0.95, 0.78, 0.15)
+    glUniformMatrix4fv(modelLoc, false, model)
+    glBindVertexArray(torusVao)
+    glDrawElements(GL_TRIANGLES, torusIndexCount, GL_UNSIGNED_SHORT, 0)
+    glBindVertexArray(null)
+  if bFingeringStyle then
+    -- Engrave on opposite sides of the inside wall:
+    drawInnerText("CalmoSoft Ring", innerBandRadius,   0.0, model)
+    drawInnerText("CalmoSoft Ring", innerBandRadius, 180.0, model)
+  else
+    -- Bottom captions (side: 1 = front, -1 = back | pos: 1 = bottom).
+    drawText("CalmoSoft Ring", outerRadius,  1,  1, model)
+    drawText("CalmoSoft Ring", outerRadius, -1,  1, model)
+    -- Top labels (side: 1 = front, -1 = back | pos: -1 = top).
+    drawText("CalmoSoft Ring", outerRadius,  1, -1, model)
+    drawText("CalmoSoft Ring", outerRadius, -1, -1, model)
+  end if
+    glSwapBuffers(canvas)
+end procedure
+
+procedure action(gdx timer)
+    angle += 0.24
+    if angle>=360.0 then angle -= 360.0 end if
+    gdx dlg = gGetAttribute(timer,`USER_DATA`)
+    gRedraw(dlg)
+end procedure
+
+gdx canvas = gCanvas(redraw),
+    dlg    = gDialog(canvas,`3D Ring - Top & Bottom Engraving`,`SIZE=800x600`),
+    timer  = gTimer(action, 16, true, dlg)
+gMainLoop(dlg)
+
+

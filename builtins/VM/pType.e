@@ -104,7 +104,7 @@ end procedure -- (for Edita/CtrlQ)
             cmp eax,h4
             mov edx,[edi]
             jl :edi1
-          :!opAtome92                   -- exception mapped to e94vhnbaavecxfeh [DEV]
+          :!opAtome92                   -- exception mapped to e91vhnbaavecx
             cmp byte[ebx+eax*4-1],0x12
           ::opAtomContinue
             jne :edi0
@@ -126,7 +126,7 @@ end procedure -- (for Edita/CtrlQ)
             mov rdx,[rdi]
             cmp rax,r15
             jl :edi1
-          :!opAtome92                   -- exception mapped to e94vhnbaavecxfeh [DEV]
+          :!opAtome92                   -- exception mapped to e91vhnbaavecx
             cmp byte[rbx+rax*4-1],0x12
           ::opAtomContinue
             jne :edi0
@@ -159,7 +159,7 @@ end procedure -- (for Edita/CtrlQ)
             cmp eax,h4
             mov edx,[edi]
             jl :edi0
-          :!opStre92                -- exception mapped to e94vhnbaavecxfeh [DEV]
+          :!opStre92                -- exception mapped to e91vhnbaavecx
             cmp byte[ebx+eax*4-1],0x82
             jmp :opAtomContinue
 --          jne :edi0
@@ -180,7 +180,7 @@ end procedure -- (for Edita/CtrlQ)
             mov rdx,[rdi]
             cmp rax,r15
             jl :edi0
-          :!opStre92                -- exception mapped to e94vhnbaavecxfeh [DEV]
+          :!opStre92                -- exception mapped to e91vhnbaavecx
             cmp byte[rbx+rax*4-1],0x82
             jmp :opAtomContinue
         []
@@ -201,9 +201,11 @@ end procedure -- (for Edita/CtrlQ)
             cmp eax,h4
             mov edx,[edi]
             jl :edi0
-          :!opSqe92                     -- exception mapped to e94vhnbaavecxfeh [DEV]
+          :!opSqe92                     -- exception mapped to e91vhnbaavecx
             test byte[ebx+eax*4-1],0x80
-            jmp :opAtomContinue
+--          jmp :opAtomContinue
+            jz :edi0
+            jmp :edi1
 --  jz edi0
 --  mov dword[edi],1
 --  cmp edx,h4
@@ -222,9 +224,11 @@ end procedure -- (for Edita/CtrlQ)
             mov rdx,[rdi]
             cmp rax,r15
             jl :edi0
-          :!opSqe92                     -- exception mapped to e94vhnbaavecxfeh [DEV]
+          :!opSqe92                     -- exception mapped to e91vhnbaavecx
             test byte[rbx+rax*4-1],0x80
-            jmp :opAtomContinue
+--          jmp :opAtomContinue
+            jz :edi0
+            jmp :edi1
         []
 
 --/*
@@ -237,7 +241,7 @@ end procedure -- (for Edita/CtrlQ)
             -- calling convention
             --  lea edi,[dest]
             --  mov eax,[src]       -- ref of src
-            --  (there is no need for ecx = var no of src here, no e94)
+            --  (there is no need for ecx = var no of src here, no e91)
             --  call opObj          -- [edi]:=object(eax)
 --          xor ebx,ebx
             cmp eax,h4
@@ -246,7 +250,7 @@ end procedure -- (for Edita/CtrlQ)
             -- calling convention
             --  lea rdi,[dest]
             --  mov rax,[src]       -- ref of src
-            --  (there is no need for rcx = var no of src here, no e94)
+            --  (there is no need for rcx = var no of src here, no e91)
             --  call opObj          -- [rdi]:=object(rax)
             mov r15,h4
             mov rdx,[rdi]

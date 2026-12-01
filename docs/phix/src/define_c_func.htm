@@ -14,10 +14,12 @@
          </td>
          <td>
              <a href>integer</a> rid = define_c_func(<a href>object</a> lib, 
-                                                                   <a href>object</a> fname,
-                                                                   <a href>sequence</a> args,
-                                                                   <a href>atom</a> return_type,
-                                                                   <a href>bool</a> bCrash=<a href>true</a>)
+                                                     <a href>object</a> fname,
+                                                     <a href>sequence</a> args,
+                                                     <a href>atom</a> return_type,
+                                                     <a href>bool</a> bCrash=<a href>true</a>,<small>
+                                                                      bUseLibFFI=bUse_libffi,
+                                                                      nFrames=2</small>)
          </td>
         </tr>
         <tr>
@@ -91,7 +93,22 @@
                     C_HWND = C_PTR,
                    C_FLOAT = #03000004,     -- a 32-bit float
                   C_DOUBLE = #03000008,     -- a 64-bit float
-                     C_DBL = C_DOUBLE
+                     C_DBL = C_DOUBLE,
+
+                  C_STRING = 17,            -- libffi only, ascii or utf8 string
+                 C_WSTRING = 18,            -- libffi only, wide or utf16 string
+                    C_VOID = 25             -- libffi only, ignore/return NULL
+
+                    C_INT8 = C_BYTE,
+                   C_INT16 = C_SHORT,
+                   C_INT32 = C_INT,
+                   C_UINT8 = C_UBYTE,
+                  C_UINT16 = C_USHORT,
+                  C_UINT32 = C_UINT,
+                  C_UINT64 = C_QWORD,
+                  C_SIZE_T = C_ULONG,
+                C_LONGLONG = C_INT64,
+               C_ULONGLONG = C_QWORD
 </eucode-->
 <pre>
 <font color="#004600">                    C_BYTE</font><font color="#0000FF"> =</font><font color="#000000"> #01000001</font><font color="#0000FF">,    </font><font color="#000080"><i> -- an 8 bit signed integer</i></font>
@@ -115,7 +132,22 @@
 <font color="#004600">                    C_HWND</font><font color="#0000FF"> =</font><font color="#004600"> C_PTR</font><font color="#0000FF">,</font>
 <font color="#004600">                   C_FLOAT</font><font color="#0000FF"> =</font><font color="#000000"> #03000004</font><font color="#0000FF">,    </font><font color="#000080"><i> -- a 32-bit float</i></font>
 <font color="#004600">                  C_DOUBLE</font><font color="#0000FF"> =</font><font color="#000000"> #03000008</font><font color="#0000FF">,    </font><font color="#000080"><i> -- a 64-bit float</i></font>
-<font color="#004600">                     C_DBL</font><font color="#0000FF"> =</font><font color="#004600"> C_DOUBLE</font>
+<font color="#004600">                     C_DBL</font><font color="#0000FF"> =</font><font color="#004600"> C_DOUBLE</font><font color="#0000FF">,
+</font>
+<font color="#004600">                  C_STRING</font><font color="#0000FF"> =</font><font color="#000000"> 17</font><font color="#0000FF">,           </font><font color="#000080"><i> -- libffi only, ascii or utf8 string</i></font>
+<font color="#004600">                 C_WSTRING</font><font color="#0000FF"> =</font><font color="#000000"> 18</font><font color="#0000FF">,           </font><font color="#000080"><i> -- libffi only, wide or utf16 string</i></font>
+<font color="#004600">                    C_VOID</font><font color="#0000FF"> =</font><font color="#000000"> 25            </font><font color="#000080"><i> -- libffi only, ignore/return NULL
+</i></font>
+<font color="#004600">                    C_INT8</font><font color="#0000FF"> =</font><font color="#004600"> C_BYTE</font><font color="#0000FF">,</font>
+<font color="#004600">                   C_INT16</font><font color="#0000FF"> =</font><font color="#004600"> C_SHORT</font><font color="#0000FF">,</font>
+<font color="#004600">                   C_INT32</font><font color="#0000FF"> =</font><font color="#004600"> C_INT</font><font color="#0000FF">,</font>
+<font color="#004600">                   C_UINT8</font><font color="#0000FF"> =</font><font color="#004600"> C_UBYTE</font><font color="#0000FF">,</font>
+<font color="#004600">                  C_UINT16</font><font color="#0000FF"> =</font><font color="#004600"> C_USHORT</font><font color="#0000FF">,</font>
+<font color="#004600">                  C_UINT32</font><font color="#0000FF"> =</font><font color="#004600"> C_UINT</font><font color="#0000FF">,</font>
+<font color="#004600">                  C_UINT64</font><font color="#0000FF"> =</font><font color="#004600"> C_QWORD</font><font color="#0000FF">,</font>
+<font color="#004600">                  C_SIZE_T</font><font color="#0000FF"> =</font><font color="#004600"> C_ULONG</font><font color="#0000FF">,</font>
+<font color="#004600">                C_LONGLONG</font><font color="#0000FF"> =</font><font color="#004600"> C_INT64</font><font color="#0000FF">,</font>
+<font color="#004600">               C_ULONGLONG</font><font color="#0000FF"> =</font><font color="#004600"> C_QWORD</font>
 </pre>
             </small>
 <!-- DEV: -- also C_WPARAM, C_LPARAM, C_HRESULT ?? -->
@@ -169,9 +201,8 @@ DEV not yet (ever??) supported [Eu types&lt;-&gt;c_func]:
             you specify the return type of a function.
           <br>
           <br>
-            Currently, there is no way to pass a C structure by value or
-            get a C structure as a return result. You can only pass a pointer
-            to a structure and get a pointer to a structure as a result.
+            To pass a C structure by value or get a C structure as a return result you must use <a href>libffi</a>, 
+            otherwise you can only pass a pointer to a structure and get a pointer to a structure as a result.
           <br>
           <br>
             If you are not interested in using the value returned by the C function, you should instead define it with 
@@ -210,8 +241,8 @@ try 2:
             and that had started saving the appropriate details somewhere.<br>
 try 3:
 -->
-            string name = <b>c_name</b>(integer rid) - returns the name as originally passed to the define_c_func/proc that yielded rid.<br>
-            This is expected to be useful for diagnostic purposes only. Deliberately crashes should fname not have been a string.<br>
+            string name = <b>c_name</b>(integer rid) - returns the original name passed to the define_c_func/proc that yielded rid.<br>
+            Expected to be useful for diagnostic purposes only, deliberately crashes should fname not have been a string.<br>
             <small><i>[Aside: any args/return details would not be very helpful, maybe a cffi_info() might offer something better...]</i></small><br>
          </td>
         </tr>
@@ -224,13 +255,13 @@ try 3:
 -- user32.dll contains the LoadIconA C function which takes a C pointer
 --            and a C int as parameters and returns a C int as a result.
 atom user32 = open_dll("user32.dll")
-integer xLoadIcon = define_c_func(user32, "LoadIconA", {C_PTR, C_INT}, C_INT)
+integer xLoadIcon = define_c_func(user32,"LoadIconA",{C_PTR,C_INT},C_INT)
 </eucode-->
 <pre>
 <font color="#000080"><i>-- user32.dll contains the LoadIconA C function which takes a C pointer
 --            and a C int as parameters and returns a C int as a result.</i></font>
 <font color="#004080">atom</font><font color="#000000"> user32</font><font color="#0000FF"> =</font><font color="#7060A8"> open_dll</font><font color="#0000FF">(</font><font color="#008000">"user32.dll"</font><font color="#0000FF">)</font>
-<font color="#004080">integer</font><font color="#000000"> xLoadIcon</font><font color="#0000FF"> =</font><font color="#7060A8"> define_c_func</font><font color="#0000FF">(</font><font color="#000000">user32</font><font color="#0000FF">,</font><font color="#008000"> "LoadIconA"</font><font color="#0000FF">,</font><font color="#800000"> {</font><font color="#004600">C_PTR</font><font color="#0000FF">,</font><font color="#004600"> C_INT</font><font color="#800000">}</font><font color="#0000FF">,</font><font color="#004600"> C_INT</font><font color="#0000FF">)</font>
+<font color="#004080">integer</font><font color="#000000"> xLoadIcon</font><font color="#0000FF"> =</font><font color="#7060A8"> define_c_func</font><font color="#0000FF">(</font><font color="#000000">user32</font><font color="#0000FF">,</font><font color="#008000">"LoadIconA"</font><font color="#0000FF">,</font><font color="#800000">{</font><font color="#004600">C_PTR</font><font color="#0000FF">,</font><font color="#004600">C_INT</font><font color="#800000">}</font><font color="#0000FF">,</font><font color="#004600">C_INT</font><font color="#0000FF">)</font>
 </pre>
             <br>
             The naming convention of xLoadIcon is partly a personal preference but it can also improve the help system
@@ -243,7 +274,6 @@ integer xLoadIcon = define_c_func(user32, "LoadIconA", {C_PTR, C_INT}, C_INT)
          </td>
          <td>
             See builtins\VM\pcfunc.e (an autoinclude) for details of the actual implementation.<br>
-            The ancilliary function sizeof() is however implemented in the autoinclude builtins\dll.e
          </td>
         </tr>
         <tr>
@@ -277,7 +307,8 @@ integer xLoadIcon = define_c_func(user32, "LoadIconA", {C_PTR, C_INT}, C_INT)
             to be fair there are likely more 32<small>&lt;-&gt;</small>64 bit hiccups than PE<small>&lt;-&gt;</small>ELF.<br>
             Aside: as long as we can cross-compile a viable compiler, I don&apos;t consider it a big issue should it need 
             an extra round of self-hosted compilation on the target machine to iron out the last few remaining niggles,
-            and certainly not if the first step of installation is a self-hosting round check compilation anyway.<br>
+            and certainly not if the first step of <a href="Installation.htm">installation</a> is a self-hosting round 
+            check compilation anyway.<br>
          </td>
         </tr>
        </table>

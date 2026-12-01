@@ -827,7 +827,8 @@
 --  thing goes wrong, on the basis that if it has not crashed by the time we have self-hosted
 --  Phix and run Edita, then it probably never will.
 --
---without debug
+without debug
+--with debug
 
 --include builtins\VM\pFPU.e        -- (:%down53/64, :%near53/64 in pAlloc/Free)
 --include builtins\VM\pFEH.e

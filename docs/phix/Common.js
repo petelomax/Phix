@@ -3,19 +3,19 @@ function CopyToClipboard(clipname) {
         window.clipboardData.setData('text', document.getElementById(clipname).innerText);
     }
 }
-function ExternalLink(linkname) {
+function ExternalLink(linkname, txt) {
     if (window.clipboardData) {
         let elem = document.getElementById(linkname),
             link = elem.title;
         if (!link) { link = elem.innerText; elem.title = link; }
         window.clipboardData.setData('text', link);
-        elem.innerText = "External Link Copied to Clipboard"
+        elem.innerText = (txt ? "" : "External Link ") + "Copied to Clipboard";
     }
 }
 function SourceLink(linktext) {
     if (window.clipboardData) {
         window.clipboardData.setData('text', 'http://msdn.microsoft.com/en-us/library/'+linktext);
-        document.getElementById("source").innerText = "External Link Copied to Clipboard"
+        document.getElementById("source").innerText = "External Link Copied to Clipboard";
     }
 }
 function setleft(img) {
